@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
-	"github.com/rivo/tview"
 
 	"github.com/ePex/cloudtui/tui/internal/dialog"
 	"github.com/ePex/cloudtui/tui/internal/queue"
@@ -102,7 +101,7 @@ func newTestPurgeFlow(host *fakeViewHost) purgeFlow {
 	return purgeFlow{
 		host:    host,
 		backend: func() queue.Backend { return host.backend },
-		prompt:  dialog.NewJMSTypePrompt(host),
+		prompt:  dialog.NewJMSTypePrompt(host, dialog.NewTimeRangeModal(host)),
 		confirm: dialog.NewConfirmDialog(host),
 	}
 }
@@ -219,11 +218,12 @@ func TestPurgeFlowRunsAStoppableOperation(t *testing.T) {
 	pf := purgeFlow{
 		host:    host,
 		backend: func() queue.Backend { return base.backend },
-		prompt:  dialog.NewJMSTypePrompt(host),
+		prompt:  dialog.NewJMSTypePrompt(host, dialog.NewTimeRangeModal(host)),
 		confirm: dialog.NewConfirmDialog(host),
 	}
 	pf.start("orders", func() {}, func() {}, func(err error) { t.Errorf("onError(%v)", err) })
-	pf.prompt.Primitive().InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), func(tview.Primitive) {})
+	focusTree(pf.prompt.Primitive())
+	send(pf.prompt.Primitive(), key(tcell.KeyEnter))
 	confirmYes(pf.confirm)
 	<-host.drawn
 
@@ -302,11 +302,12 @@ func TestPurgeFlowStoppedAfterEmptyingReportsComplete(t *testing.T) {
 	pf := purgeFlow{
 		host:    host,
 		backend: func() queue.Backend { return base.backend },
-		prompt:  dialog.NewJMSTypePrompt(host),
+		prompt:  dialog.NewJMSTypePrompt(host, dialog.NewTimeRangeModal(host)),
 		confirm: dialog.NewConfirmDialog(host),
 	}
 	pf.start("orders", func() {}, func() {}, func(err error) { t.Errorf("onError(%v)", err) })
-	pf.prompt.Primitive().InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), func(tview.Primitive) {})
+	focusTree(pf.prompt.Primitive())
+	send(pf.prompt.Primitive(), key(tcell.KeyEnter))
 	confirmYes(pf.confirm)
 	<-host.drawn
 

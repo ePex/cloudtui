@@ -30,7 +30,7 @@ Every task leaves `task build:tui` and `task test:tui` green, with
    read-only row opening the modal (Enter handled in the input capture);
    pending range committed by Apply; Clear → any time; prefill on Show.
    Tests: prefill, apply, clear, typing ignored.
-7. [ ] **Prompt with Time range.** `JMSTypePrompt` → form with JMS Type
+7. [x] **Prompt with Time range.** `JMSTypePrompt` → form with JMS Type
    + Time range + Continue/Cancel; `Show(initial MessageQuery, …)`,
    `onContinue(MessageQuery)`; Enter in JMS Type still continues; overlay
    height in `app.go`. Callers still pass/use only the JMS Type for now.

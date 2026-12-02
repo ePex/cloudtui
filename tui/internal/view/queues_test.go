@@ -112,7 +112,7 @@ func newTestQueuesViewWithBackend(t *testing.T, b *fakeQueueBackend) (*fakeViewH
 	confirm := dialog.NewConfirmDialog(host)
 	movePicker := dialog.NewMovePicker(host)
 	sendMessage := dialog.NewSendMessageOverlay(host, dialog.NewSnippetPicker(host, snippet.NewStore("")), dialog.NewConfirmDialog(host))
-	jmsTypePrompt := dialog.NewJMSTypePrompt(host)
+	jmsTypePrompt := dialog.NewJMSTypePrompt(host, dialog.NewTimeRangeModal(host))
 	return host, NewQueuesView(host, b, confirm, movePicker, sendMessage, jmsTypePrompt, dialog.NewTextPrompt(host), func(string) {})
 }
 
@@ -640,7 +640,7 @@ func newTestQueuesViewWithDrawSignal(t *testing.T, b *fakeQueueBackend, bufSize 
 	confirm := dialog.NewConfirmDialog(host)
 	movePicker := dialog.NewMovePicker(host)
 	sendMessage := dialog.NewSendMessageOverlay(host, dialog.NewSnippetPicker(host, snippet.NewStore("")), dialog.NewConfirmDialog(host))
-	jmsTypePrompt := dialog.NewJMSTypePrompt(host)
+	jmsTypePrompt := dialog.NewJMSTypePrompt(host, dialog.NewTimeRangeModal(host))
 	return host, NewQueuesView(host, b, confirm, movePicker, sendMessage, jmsTypePrompt, dialog.NewTextPrompt(host), func(string) {})
 }
 

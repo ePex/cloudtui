@@ -21,10 +21,10 @@ import (
 // entirely — so it's sized to be cheap and fast rather than exhaustive.
 const jmsTypeAutoScanCount = 500
 
-// JMSTypePrompt is the optional JMS Type filter step shown before purge
-// and move-all in the Queues view (spec/09) — a single bordered
-// tview.InputField, reused by both actions since they differ only in
-// what happens once a type (or none) is chosen.
+// JMSTypePrompt is the optional filter step shown before purge and
+// move-all (spec/09) — a small form with a JMS Type field and a Time range
+// row (timeRangeField), reused by both actions since they differ only in
+// what happens once a filter (or none) is chosen.
 //
 // Its autocomplete mirrors MessageFilter's JMS Type field (spec/08)
 // closely (same styling, same jmsTypeAutocomplete wiring), but with no
@@ -43,55 +43,76 @@ const jmsTypeAutoScanCount = 500
 // type wanted.
 type JMSTypePrompt struct {
 	host       ui.Host
+	form       *tview.Form
 	field      *tview.InputField
+	timeRange  *timeRangeField
 	ac         *jmsTypeAutocomplete
 	visible    bool
 	queueName  string
 	scanned    []string
 	scanning   bool
-	onContinue func(jmsType string)
+	onContinue func(q ui.MessageQuery)
 	onClose    func()
 }
 
-// NewJMSTypePrompt builds the prompt's field.
-func NewJMSTypePrompt(host ui.Host) *JMSTypePrompt {
+// NewJMSTypePrompt builds the prompt's form. Its Time range row opens
+// timeRangeModal.
+func NewJMSTypePrompt(host ui.Host, timeRangeModal *TimeRangeModal) *JMSTypePrompt {
 	jp := &JMSTypePrompt{host: host}
-	jp.field = tview.NewInputField().SetLabel(" JMS Type: ")
-	jp.field.SetBorder(true)
-	p := host.Config().Colors
-	jp.field.SetFieldBackgroundColor(tcell.GetColor(p.SelectionBg))
-	jp.field.SetFieldTextColor(tcell.GetColor(p.SelectionText))
-	// Enter/Tab only accept a suggestion the user chose with the arrow
-	// keys, and only that one is highlighted; otherwise Enter reaches the
-	// done func below with the typed text (blank = no filter) — see
-	// jmsTypeAutocomplete, which also styles the drop-down.
-	jp.ac = newJMSTypeAutocomplete(jp.field, p, jp.jmsTypeSuggestions, func() { jp.startScan(jmsTypeScanCount) })
-	jp.field.SetDoneFunc(func(key tcell.Key) {
-		switch key {
-		case tcell.KeyEnter:
-			jp.continueNow()
-		case tcell.KeyEscape:
+	jp.form = tview.NewForm()
+	jp.form.SetBorder(true)
+	jp.field = tview.NewInputField().SetLabel("JMS Type").SetFieldWidth(40)
+	jp.timeRange = newTimeRangeField(timeRangeModal, func() { host.SetFocus(jp.form) })
+	jp.form.
+		AddFormItem(jp.field).
+		AddFormItem(jp.timeRange.field).
+		AddButton("Continue", func() { jp.continueNow() }).
+		AddButton("Cancel", func() { jp.close() })
+	jp.form.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if event.Key() == tcell.KeyEscape {
 			jp.close()
+			return nil
 		}
+		return event
+	})
+	// Enter/Tab only accept a suggestion the user chose with the arrow
+	// keys, and only that one is highlighted — see jmsTypeAutocomplete,
+	// which also styles the drop-down.
+	jp.ac = newJMSTypeAutocomplete(jp.field, host.Config().Colors, jp.jmsTypeSuggestions, func() { jp.startScan(jmsTypeScanCount) })
+	// Otherwise Enter continues with the typed text (blank = no type).
+	// Handled in front of the autocomplete's capture, not in a done func:
+	// tview.Form moves focus to the next item right after an item's done
+	// func, which would take focus from wherever onClose put it
+	// (tui/CLAUDE.md).
+	acCapture := jp.field.GetInputCapture()
+	jp.field.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if event.Key() == tcell.KeyEnter && !jp.ac.chosen {
+			jp.ac.closeDropDown()
+			jp.continueNow()
+			return nil
+		}
+		return acCapture(event)
 	})
 	return jp
 }
 
-// Show opens the prompt for queueName. action names the operation for
-// the title (e.g. "Purge", "Move All"). onContinue is called (after
-// close()) with the entered JMS Type — an empty string means "no
+// Show opens the prompt for queueName, prefilled with initial's JMS Type
+// and time range (its MaxCount is ignored). action names the operation
+// for the title (e.g. "Purge", "Move All"). onContinue is called (after
+// close()) with the chosen filter — the zero MessageQuery means "no
 // filter, proceed as before". onClose is called on every dismissal
-// (Enter or Esc), before onContinue if applicable — same contract as
+// (continue or Esc), before onContinue if applicable — same contract as
 // MovePicker.Show.
-func (jp *JMSTypePrompt) Show(action, queueName string, onContinue func(jmsType string), onClose func()) {
+func (jp *JMSTypePrompt) Show(action, queueName string, initial ui.MessageQuery, onContinue func(q ui.MessageQuery), onClose func()) {
 	jp.queueName = queueName
 	jp.onContinue = onContinue
 	jp.onClose = onClose
 	jp.scanned = nil
 	jp.scanning = false
-	jp.field.SetText("")
+	jp.field.SetText(initial.JMSType)
+	jp.timeRange.set(initial.Range)
 	jp.ac.reset()
-	jp.field.SetTitle(fmt.Sprintf(" %s %q — JMS Type (optional) ", action, queueName))
+	jp.form.SetTitle(fmt.Sprintf(" %s %q — filter (optional) ", action, queueName))
 	// SetText doesn't itself refresh an active SetAutocompleteFunc
 	// drop-down (only a live keystroke does) — see MessageFilter.Show's
 	// identical fix for why this matters even though the field starts
@@ -100,7 +121,9 @@ func (jp *JMSTypePrompt) Show(action, queueName string, onContinue func(jmsType 
 	jp.field.Autocomplete()
 
 	jp.host.ShowPage("jmstype-prompt")
-	jp.host.SetFocus(jp.field)
+	// tview.Form remembers its focused item across Show calls.
+	jp.form.SetFocus(0)
+	jp.host.SetFocus(jp.form)
 	jp.visible = true
 
 	jp.startScan(jmsTypeAutoScanCount)
@@ -173,14 +196,14 @@ func (jp *JMSTypePrompt) handleScanResult(scan ui.JMSTypeScan, err error) {
 	jp.field.Autocomplete()
 }
 
-// continueNow reads the field, closes the prompt, and calls onContinue —
+// continueNow reads the form, closes the prompt, and calls onContinue —
 // even while a scan is still running: the field only ever holds what the
-// user typed (blank = no filter), never the scan entry.
+// user typed (blank = no type), never the scan entry.
 func (jp *JMSTypePrompt) continueNow() {
-	jmsType := jp.field.GetText()
+	q := ui.MessageQuery{JMSType: strings.TrimSpace(jp.field.GetText()), Range: jp.timeRange.tr}
 	jp.close()
 	if jp.onContinue != nil {
-		jp.onContinue(jmsType)
+		jp.onContinue(q)
 	}
 }
 
@@ -196,18 +219,17 @@ func (jp *JMSTypePrompt) close() {
 
 // ApplyPalette recolors the prompt for a live theme switch.
 func (jp *JMSTypePrompt) ApplyPalette(p config.Palette) {
-	bg := tcell.GetColor(p.Background)
-	jp.field.SetBackgroundColor(bg)
-	jp.field.SetBorderColor(tcell.GetColor(p.Border))
-	jp.field.SetTitleColor(tcell.GetColor(p.Border))
-	ui.StyleFilterInput(jp.field, p)
+	jp.form.SetBackgroundColor(tcell.GetColor(p.Background))
+	jp.form.SetBorderColor(tcell.GetColor(p.Border))
+	jp.form.SetTitleColor(tcell.GetColor(p.Border))
+	ui.StyleForm(jp.form, p)
 	jp.ac.applyPalette(p)
 }
 
 var _ ui.Themeable = (*JMSTypePrompt)(nil)
 
 // Primitive returns JMSTypePrompt's root widget, for sizing/embedding.
-func (jp *JMSTypePrompt) Primitive() tview.Primitive { return jp.field }
+func (jp *JMSTypePrompt) Primitive() tview.Primitive { return jp.form }
 
 // Visible reports whether JMSTypePrompt is currently shown.
 func (jp *JMSTypePrompt) Visible() bool { return jp.visible }

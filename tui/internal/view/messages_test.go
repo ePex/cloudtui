@@ -25,7 +25,7 @@ func newTestMessagesView(t *testing.T) (*fakeViewHost, *dialog.ConfirmDialog, *d
 	sendMessage := dialog.NewSendMessageOverlay(host, dialog.NewSnippetPicker(host, snippet.NewStore("")), dialog.NewConfirmDialog(host))
 	confirm := dialog.NewConfirmDialog(host)
 	movePicker := dialog.NewMovePicker(host)
-	return host, confirm, movePicker, NewMessagesView(host, messageFilter, sendMessage, confirm, movePicker, dialog.NewJMSTypePrompt(host), dialog.NewTextPrompt(host), func(string, queue.Message) {})
+	return host, confirm, movePicker, NewMessagesView(host, messageFilter, sendMessage, confirm, movePicker, dialog.NewJMSTypePrompt(host, dialog.NewTimeRangeModal(host)), dialog.NewTextPrompt(host), func(string, queue.Message) {})
 }
 
 // newTestMessagesViewWithMsgs builds a MessagesView already populated via
@@ -224,7 +224,7 @@ func TestMessagesViewWrapSelectedFuncOpensCorrectMessage(t *testing.T) {
 	confirm := dialog.NewConfirmDialog(host)
 	movePicker := dialog.NewMovePicker(host)
 	var selected queue.Message
-	mv := NewMessagesView(host, messageFilter, sendMessage, confirm, movePicker, dialog.NewJMSTypePrompt(host), dialog.NewTextPrompt(host), func(_ string, m queue.Message) {
+	mv := NewMessagesView(host, messageFilter, sendMessage, confirm, movePicker, dialog.NewJMSTypePrompt(host, dialog.NewTimeRangeModal(host)), dialog.NewTextPrompt(host), func(_ string, m queue.Message) {
 		selected = m
 	})
 	mv.repaint([]queue.Message{
@@ -732,11 +732,15 @@ func TestMessagesViewPurgeKeyShowsJMSTypePrompt(t *testing.T) {
 // TestMessagesViewPurgePromptContinuesToConfirm follows the purge past the
 // prompt: Enter on a blank JMS Type continues to the confirm dialog.
 func TestMessagesViewPurgePromptContinuesToConfirm(t *testing.T) {
-	_, confirm, _, mv := newTestMessagesView(t)
+	host, confirm, _, mv := newTestMessagesView(t)
+	// The prompt's automatic scan would finish on its own goroutine (the
+	// fake host runs QueueUpdateDraw inline), racing the key press below.
+	host.scanJMSTypesFn = func(context.Context, string, int) (ui.JMSTypeScan, error) { select {} }
 	mv.queueName = "orders"
 	mv.table.GetInputCapture()(tcell.NewEventKey(tcell.KeyRune, 'p', tcell.ModNone))
 
-	mv.purge.prompt.Primitive().InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), func(tview.Primitive) {})
+	focusTree(mv.purge.prompt.Primitive())
+	send(mv.purge.prompt.Primitive(), key(tcell.KeyEnter))
 
 	if mv.purge.prompt.Visible() {
 		t.Error("JMS Type prompt still visible after Enter on a blank field")
@@ -869,7 +873,7 @@ func newTestMessagesViewWithDrawSignal(t *testing.T, b *fakeQueueBackend) (*draw
 	host := &drawSignalingHost{fakeViewHost: base, drawn: make(chan struct{}, 4)}
 	mv := NewMessagesView(host, dialog.NewMessageFilter(host, dialog.NewTimeRangeModal(host)),
 		dialog.NewSendMessageOverlay(host, dialog.NewSnippetPicker(host, snippet.NewStore("")), dialog.NewConfirmDialog(host)),
-		dialog.NewConfirmDialog(host), dialog.NewMovePicker(host), dialog.NewJMSTypePrompt(host), dialog.NewTextPrompt(host),
+		dialog.NewConfirmDialog(host), dialog.NewMovePicker(host), dialog.NewJMSTypePrompt(host, dialog.NewTimeRangeModal(host)), dialog.NewTextPrompt(host),
 		func(string, queue.Message) {})
 	return host, mv
 }

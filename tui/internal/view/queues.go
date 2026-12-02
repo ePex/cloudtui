@@ -169,8 +169,8 @@ func NewQueuesView(a ui.Host, b queue.Backend, confirm *dialog.ConfirmDialog, mo
 				return nil
 			}
 			srcQueue := cell.Text
-			qv.jmsTypePrompt.Show("Move All", srcQueue, func(jmsType string) {
-				qv.pickMoveAllTarget(srcQueue, jmsType)
+			qv.jmsTypePrompt.Show("Move All", srcQueue, ui.MessageQuery{}, func(q ui.MessageQuery) {
+				qv.pickMoveAllTarget(srcQueue, q.JMSType)
 			}, qv.restoreShortcuts)
 			return nil
 		case 'c':

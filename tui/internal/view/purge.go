@@ -29,7 +29,8 @@ type purgeFlow struct {
 // a stoppable operation in the progress modal; Esc stops it before its
 // next request (spec/24).
 func (pf purgeFlow) start(queueName string, onClose, onDone func(), onError func(error)) {
-	pf.prompt.Show("Purge", queueName, func(jmsType string) {
+	pf.prompt.Show("Purge", queueName, ui.MessageQuery{}, func(q ui.MessageQuery) {
+		jmsType := q.JMSType
 		pf.confirm.Show(purgeQuestion(queueName, jmsType), func() {
 			op := pf.host.StartOperation(purgeTitle(queueName, jmsType), 0, ui.OpStoppable)
 			go func() {
