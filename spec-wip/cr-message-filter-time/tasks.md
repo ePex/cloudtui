@@ -14,7 +14,7 @@ Every task leaves `task build:tui` and `task test:tui` green, with
 2. [x] **Millisecond precision to mq-proxy.** `toFilterDTO` formats
    `fromDate`/`toDate` as `2006-01-02T15:04:05.000Z07:00`. Test: an
    end-of-day bound keeps `.999`.
-3. [ ] **`TimeRangeAny` + `ui.MessageQuery`.** New first mode (zero
+3. [x] **`TimeRangeAny` + `ui.MessageQuery`.** New first mode (zero
    value), `Bounds`/`Label` for it and for open-ended absolute ranges;
    `MessageQuery` with `Resolve(now)`. Tests per mode.
 4. [ ] **Time range modal for message contexts.** `Show` gains

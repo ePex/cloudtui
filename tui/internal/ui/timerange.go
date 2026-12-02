@@ -25,30 +25,40 @@ var TimeRangePresets = []TimeRangePreset{
 // DefaultPresetIdx is "1h" — a reasonable default investigation window.
 const DefaultPresetIdx = 1
 
-// TimeRangeMode selects which of TimeRange's two representations is
-// active — a relative preset (index into TimeRangePresets) or an
-// absolute [from, to) window (spec/53-fe-log-time-range-modal).
+// TimeRangeMode selects which of TimeRange's representations is active —
+// no time filter at all, a relative preset (index into TimeRangePresets),
+// or an absolute [from, to] window (spec/53-fe-log-time-range-modal).
 type TimeRangeMode int
 
 const (
-	TimeRangeRelative TimeRangeMode = iota
+	// TimeRangeAny is "no time filter" — only offered where a time range
+	// is optional (the message filter and purge/move-all). First, so the
+	// zero TimeRange means "any time"; the Logs views always set a Mode
+	// explicitly.
+	TimeRangeAny TimeRangeMode = iota
+	TimeRangeRelative
 	TimeRangeAbsolute
 )
 
-// TimeRange is the shared time-window selection for logSearchView and
-// datadogLogsView, driven by the shared Relative/Absolute modal
-// (spec/53-fe-log-time-range-modal). Only one of PresetIdx or From/To is
-// meaningful, selected by Mode.
+// TimeRange is the shared time-window selection for logSearchView,
+// datadogLogsView and the message filter, driven by the shared
+// Relative/Absolute modal (spec/53-fe-log-time-range-modal). Only one of
+// PresetIdx or From/To is meaningful, selected by Mode; an absolute
+// From or To may be zero for an open-ended window.
 type TimeRange struct {
 	Mode      TimeRangeMode
 	PresetIdx int
 	From, To  time.Time
 }
 
-// Bounds returns the [start, end) window for tr, resolving a relative
-// preset against now.
+// Bounds returns the window for tr, resolving a relative preset against
+// now. A zero bound means unbounded on that side: both are zero for
+// TimeRangeAny.
 func (tr TimeRange) Bounds(now time.Time) (start, end time.Time) {
-	if tr.Mode == TimeRangeAbsolute {
+	switch tr.Mode {
+	case TimeRangeAny:
+		return time.Time{}, time.Time{}
+	case TimeRangeAbsolute:
 		return tr.From, tr.To
 	}
 	return now.Add(-TimeRangePresets[tr.PresetIdx].Duration), now
@@ -58,9 +68,22 @@ func (tr TimeRange) Bounds(now time.Time) (start, end time.Time) {
 // through FormatFilterBound, which renders them in local time — matching
 // the results table's own timestamp display (repaint's
 // e.Timestamp.Local()) and the Absolute tab's fields for the same range.
+// An open-ended absolute window reads "from …" or "until …".
 func (tr TimeRange) Label() string {
-	if tr.Mode == TimeRangeAbsolute {
-		return FormatFilterBound(tr.From, BoundStart) + " → " + FormatFilterBound(tr.To, BoundEnd)
+	switch tr.Mode {
+	case TimeRangeAny:
+		return "any time"
+	case TimeRangeAbsolute:
+		from, to := FormatFilterBound(tr.From, BoundStart), FormatFilterBound(tr.To, BoundEnd)
+		switch {
+		case from == "" && to == "":
+			return "any time"
+		case to == "":
+			return "from " + from
+		case from == "":
+			return "until " + to
+		}
+		return from + " → " + to
 	}
 	return TimeRangePresets[tr.PresetIdx].Label
 }

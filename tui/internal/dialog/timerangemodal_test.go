@@ -46,6 +46,21 @@ func TestShowTimeRangeModalRelativePrefill(t *testing.T) {
 	}
 }
 
+// TestShowTimeRangeModalAnyOpensRelative: "any time" has no tab of its
+// own, so the modal opens on the Relative one rather than on neither.
+func TestShowTimeRangeModalAnyOpensRelative(t *testing.T) {
+	tm, host := newTestTimeRangeModal(t)
+
+	tm.Show(ui.TimeRange{}, func(ui.TimeRange) {})
+
+	if tm.activeTab != ui.TimeRangeRelative {
+		t.Errorf("TimeRangeModal.activeTab = %v, want TimeRangeRelative", tm.activeTab)
+	}
+	if host.focused != tm.relativeList {
+		t.Errorf("focus = %v, want the relative list", host.focused)
+	}
+}
+
 func TestShowTimeRangeModalAbsolutePrefill(t *testing.T) {
 	tm, _ := newTestTimeRangeModal(t)
 	// Non-midnight times so the assertions also prove the time of day

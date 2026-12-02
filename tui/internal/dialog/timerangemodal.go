@@ -106,7 +106,12 @@ func (tm *TimeRangeModal) Show(current ui.TimeRange, onApply func(ui.TimeRange))
 
 	tm.host.ShowPage("time-range")
 	tm.visible = true
-	tm.switchTab(current.Mode)
+	// "Any time" has no tab of its own; it's picked on the Relative one.
+	tab := current.Mode
+	if tab == ui.TimeRangeAny {
+		tab = ui.TimeRangeRelative
+	}
+	tm.switchTab(tab)
 }
 
 // close hides the overlay without applying anything. Focus goes to
