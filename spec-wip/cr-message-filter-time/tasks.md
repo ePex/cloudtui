@@ -17,7 +17,7 @@ Every task leaves `task build:tui` and `task test:tui` green, with
 3. [x] **`TimeRangeAny` + `ui.MessageQuery`.** New first mode (zero
    value), `Bounds`/`Label` for it and for open-ended absolute ranges;
    `MessageQuery` with `Resolve(now)`. Tests per mode.
-4. [ ] **Time range modal for message contexts.** `Show` gains
+4. [x] **Time range modal for message contexts.** `Show` gains
    `allowAny` and `onClose`; "any time" entry; Absolute rejects two
    blank fields when `allowAny`. Logs views updated to the new
    signature, behavior unchanged. Tests: entry present/absent,

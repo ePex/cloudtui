@@ -208,7 +208,7 @@ func TestDialogsFullyRecolorOnLiveThemeSwitch(t *testing.T) {
 		}},
 		{"TimeRangeModal", false, func(t *testing.T, host *testHost) (overlay, func()) {
 			tm := NewTimeRangeModal(host)
-			return tm, func() { tm.Show(ui.TimeRange{}, func(ui.TimeRange) {}) }
+			return tm, func() { tm.Show(ui.TimeRange{}, false, func(ui.TimeRange) {}, nil) }
 		}},
 		{"DatadogEditor", false, func(t *testing.T, host *testHost) (overlay, func()) {
 			de := NewDatadogEditor(host)

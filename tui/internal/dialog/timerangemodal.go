@@ -24,7 +24,9 @@ type TimeRangeModal struct {
 	absoluteForm *tview.Form
 	visible      bool
 	activeTab    ui.TimeRangeMode
+	allowAny     bool
 	onApply      func(ui.TimeRange)
+	onClose      func()
 }
 
 // NewTimeRangeModal builds the time range overlay's widgets.
@@ -32,12 +34,6 @@ func NewTimeRangeModal(host ui.Host) *TimeRangeModal {
 	tm := &TimeRangeModal{host: host}
 	tm.tabs = tview.NewTextView().SetDynamicColors(true)
 	tm.relativeList = tview.NewList().ShowSecondaryText(false)
-	for i, p := range ui.TimeRangePresets {
-		idx := i
-		tm.relativeList.AddItem(p.Label, "", 0, func() {
-			tm.applyRelative(idx)
-		})
-	}
 	tm.relativeList.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		switch event.Rune() {
 		case 'j':
@@ -92,15 +88,30 @@ func NewTimeRangeModal(host ui.Host) *TimeRangeModal {
 // from the calling view's current ui.TimeRange (spec/53), and stores
 // onApply to be called with the user's selection once they apply (a
 // relative preset click, or the Absolute tab's Apply button).
-func (tm *TimeRangeModal) Show(current ui.TimeRange, onApply func(ui.TimeRange)) {
+//
+// allowAny is for callers where a time range is optional (the message
+// filter, purge/move-all): the Relative list then starts with an "any
+// time" entry (ui.TimeRangeAny), and the Absolute tab refuses two blank
+// fields — a blank one alone is an open-ended window. onClose runs
+// whenever the modal closes (apply or cancel), before onApply, to return
+// focus to the caller; nil focuses app.pages, which is right for a view
+// (the Logs views) but not for a form the modal was opened from.
+func (tm *TimeRangeModal) Show(current ui.TimeRange, allowAny bool, onApply func(ui.TimeRange), onClose func()) {
+	tm.allowAny = allowAny
 	tm.onApply = onApply
+	tm.onClose = onClose
+	tm.fillRelativeList()
 
 	// Prefill both tabs unconditionally (mirrors MessageFilter.Show
 	// filling all fields from mv.filter every time): current.PresetIdx/
 	// From/To are zero-valued for whichever mode isn't active, which
 	// harmlessly clears the other tab's stale state from a previous
 	// view/session instead of leaving it stuck on whatever was there last.
-	tm.relativeList.SetCurrentItem(current.PresetIdx)
+	if current.Mode == ui.TimeRangeAny {
+		tm.relativeList.SetCurrentItem(0)
+	} else {
+		tm.relativeList.SetCurrentItem(current.PresetIdx + tm.presetOffset())
+	}
 	ui.SetInputFieldText(tm.absoluteForm.GetFormItem(0).(*tview.InputField), ui.FormatFilterBound(current.From, ui.BoundStart))
 	ui.SetInputFieldText(tm.absoluteForm.GetFormItem(1).(*tview.InputField), ui.FormatFilterBound(current.To, ui.BoundEnd))
 
@@ -114,14 +125,42 @@ func (tm *TimeRangeModal) Show(current ui.TimeRange, onApply func(ui.TimeRange))
 	tm.switchTab(tab)
 }
 
-// close hides the overlay without applying anything. Focus goes to
-// app.pages rather than a specific view's table (mirrors themePicker's
-// close, not messageFilter's) — this modal is shared across views, so it
-// has no single "the table" to return to; app.pages resolves to whichever
-// view is currently the front page.
+// fillRelativeList (re)builds the Relative tab's entries for the current
+// Show: an "any time" entry first when allowAny, then the presets.
+func (tm *TimeRangeModal) fillRelativeList() {
+	tm.relativeList.Clear()
+	if tm.allowAny {
+		tm.relativeList.AddItem(ui.TimeRange{}.Label(), "", 0, tm.applyAny)
+	}
+	for i, p := range ui.TimeRangePresets {
+		idx := i
+		tm.relativeList.AddItem(p.Label, "", 0, func() {
+			tm.applyRelative(idx)
+		})
+	}
+}
+
+// presetOffset is the Relative list index of the first preset: 1 behind
+// the "any time" entry, else 0.
+func (tm *TimeRangeModal) presetOffset() int {
+	if tm.allowAny {
+		return 1
+	}
+	return 0
+}
+
+// close hides the overlay without applying anything and runs onClose.
+// Without one, focus goes to app.pages rather than a specific view's
+// table (mirrors themePicker's close, not messageFilter's) — this modal
+// is shared across views, so it has no single "the table" to return to;
+// app.pages resolves to whichever view is currently the front page.
 func (tm *TimeRangeModal) close() {
 	tm.host.HidePage("time-range")
 	tm.visible = false
+	if tm.onClose != nil {
+		tm.onClose()
+		return
+	}
 	tm.host.FocusMain()
 }
 
@@ -195,6 +234,13 @@ func (tm *TimeRangeModal) renderTabs() {
 	tm.tabs.SetText(fmt.Sprintf("  %s    %s  ", relative, absolute))
 }
 
+// applyAny closes the modal and hands "any time" (no time filter) to
+// onApply — the Relative list's first entry when allowAny.
+func (tm *TimeRangeModal) applyAny() {
+	tm.close()
+	tm.onApply(ui.TimeRange{Mode: ui.TimeRangeAny})
+}
+
 // applyRelative builds a relative ui.TimeRange for presetIdx, closes the
 // modal, and hands it to onApply — wired as each relativeList item's
 // selected-func, so selecting a preset applies immediately (no separate
@@ -222,6 +268,10 @@ func (tm *TimeRangeModal) applyAbsolute() {
 	untilT, err := ui.ParseFilterDate("until", until, ui.BoundEnd)
 	if err != nil {
 		tm.host.SetStatus(fmt.Sprintf("[red]%s[-]", err))
+		return
+	}
+	if tm.allowAny && fromT.IsZero() && untilT.IsZero() {
+		tm.host.SetStatus(`[red]Enter a From or Until date, or pick "any time" on the Relative tab[-]`)
 		return
 	}
 

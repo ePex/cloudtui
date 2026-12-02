@@ -132,10 +132,10 @@ func NewLogSearchView(a ui.CloudWatchLogsHost, timeRangeModal *dialog.TimeRangeM
 			sv.loadMore()
 			return nil
 		case 't':
-			timeRangeModal.Show(sv.tr, func(tr ui.TimeRange) {
+			timeRangeModal.Show(sv.tr, false, func(tr ui.TimeRange) {
 				sv.tr = tr
 				sv.search()
-			})
+			}, nil)
 			return nil
 		case '/':
 			ui.SetInputFieldText(sv.patternInput, sv.pattern)
