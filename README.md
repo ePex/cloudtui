@@ -224,6 +224,46 @@ raw string value becomes the password. The AWS profile must be able to read
 that secret. Keep the profile name with the connection so it resolves
 consistently, regardless of the profile selected for AWS browsing.
 
+### Broker limits on filtering
+
+ActiveMQ never hands a client the whole queue at once. It keeps messages
+on disk and pages a slice of them into memory, starting at the front of
+the queue, and filters only ever see that slice. This applies to both
+backends:
+
+| Action | How far it reaches |
+|---|---|
+| Browsing messages, the message filter (`f`) | the first 400 messages (`maxBrowsePageSize`) |
+| Purge / move-all with a JMS Type or time range | about the first 200 (`maxPageSize`, mq-proxy) or 400 (Jolokia) |
+| Purge / move-all without a filter | every message |
+
+On a queue smaller than that, filtering is complete. On a larger
+backlog, cloudtui tells you when it couldn't see everything: the
+messages title shows `(showing 400 of 1600)` or `(first 400 browsed,
+more on queue)`, and a filtered purge or move-all that leaves more than
+200 messages behind adds `matching messages further back may not have
+been reached`. Time ranges are affected most: the newest messages are at
+the back of the queue, so "last 1h" on a large backlog may find nothing.
+
+To filter further, raise the limits on the broker, ideally only for the
+queues you inspect rather than your production queues. For example, for
+dead-letter queues in the broker's `destinationPolicy`:
+
+```xml
+<policyEntry queue="dlq.>" maxBrowsePageSize="5000" maxPageSize="5000" memoryLimit="64mb"/>
+```
+
+Messages stay on disk; a browse or filtered purge then pages in up to
+5,000 of them, which is slower and uses more broker memory for those
+queues only. `memoryLimit` caps that memory per queue, and also how many
+messages a browse can page in, so size it to match. On Amazon MQ, set
+these in the broker's configuration, which permits all three attributes.
+cloudtui itself also stops at the filter's **Max Count** (500 by default),
+so set a higher Max Count to browse past 500.
+
+See ActiveMQ's [per-destination policies](https://activemq.apache.org/per-destination-policies)
+and Amazon MQ's [permitted configuration attributes](https://docs.aws.amazon.com/amazon-mq/latest/developer-guide/permitted-attributes.html).
+
 ### AWS profiles (optional)
 
 AWS setup is usually already done if the AWS CLI works on your machine.
