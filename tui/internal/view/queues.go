@@ -160,7 +160,7 @@ func NewQueuesView(a ui.Host, b queue.Backend, confirm *dialog.ConfirmDialog, mo
 			if cell == nil || cell.Text == "" || row == 0 {
 				return nil
 			}
-			qv.purge.start(cell.Text, qv.restoreShortcuts, qv.Load, qv.showError)
+			qv.purge.start(cell.Text, ui.MessageQuery{}, qv.restoreShortcuts, qv.Load, qv.showError)
 			return nil
 		case 'M':
 			row, _ := qv.table.GetSelection()
@@ -234,10 +234,10 @@ func (qv *QueuesView) pickMoveAllTarget(srcQueue, jmsType string) {
 func (qv *QueuesView) runMoveAll(srcQueue, target, jmsType string) {
 	op := qv.host.StartOperation(moveAllTitle(srcQueue, target, jmsType), 0, ui.OpStoppable)
 	count, err := qv.doMoveAll(op.Ctx(), srcQueue, target, jmsType)
-	err = unlessQueueEmptied(qv.backend, srcQueue, jmsType, err)
+	err = unlessQueueEmptied(qv.backend, srcQueue, queue.MessageFilter{JMSType: jmsType}, err)
 	var warning string
 	if err == nil {
-		warning = filteredRemainderWarning(context.Background(), qv.backend, srcQueue, jmsType)
+		warning = filteredRemainderWarning(context.Background(), qv.backend, srcQueue, queue.MessageFilter{JMSType: jmsType})
 	}
 	qv.host.QueueUpdateDraw(func() {
 		op.Finish()

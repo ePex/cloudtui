@@ -35,7 +35,7 @@ Every task leaves `task build:tui` and `task test:tui` green, with
    `onContinue(MessageQuery)`; Enter in JMS Type still continues; overlay
    height in `app.go`. Callers still pass/use only the JMS Type for now.
    Tests: prefill, continue with type/range, Esc.
-8. [ ] **Purge uses the query.** `purgeFlow`: dispatch on type-or-range,
+8. [x] **Purge uses the query.** `purgeFlow`: dispatch on type-or-range,
    resolve once at start, `describeTarget` wording for confirm/progress/
    status, `unlessQueueEmptied`/`filteredRemainderWarning` on
    "filtered"; messages view prefills from its query (minus MaxCount),

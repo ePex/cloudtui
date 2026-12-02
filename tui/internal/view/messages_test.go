@@ -1193,3 +1193,31 @@ func TestMessagesViewLoadResolvesRelativeRange(t *testing.T) {
 		}
 	}
 }
+
+// TestMessagesViewPurgePrefillsTheActiveFilter: 'p' starts the purge from
+// the active filter's type and time range, without its max count (bulk
+// operations take none).
+func TestMessagesViewPurgePrefillsTheActiveFilter(t *testing.T) {
+	var got *queue.MessageFilter
+	backend := &fakeQueueBackend{deleteMessagesFn: func(_ context.Context, _ string, f queue.MessageFilter) (int, error) {
+		got = &f
+		return 1, nil
+	}}
+	host, mv := newTestMessagesViewWithDrawSignal(t, backend)
+	host.scanJMSTypesFn = func(context.Context, string, int) (ui.JMSTypeScan, error) { select {} }
+	mv.queueName = "orders"
+	mv.query = ui.MessageQuery{JMSType: "TypeB", Range: ui.TimeRange{Mode: ui.TimeRangeRelative, PresetIdx: 1}, MaxCount: 25}
+
+	mv.table.GetInputCapture()(tcell.NewEventKey(tcell.KeyRune, 'p', tcell.ModNone))
+	focusTree(mv.purge.prompt.Primitive())
+	send(mv.purge.prompt.Primitive(), key(tcell.KeyEnter))
+	confirmYes(mv.purge.confirm)
+	<-host.drawn
+
+	if got == nil {
+		t.Fatal("purge didn't call DeleteMessages")
+	}
+	if got.JMSType != "TypeB" || got.ToDate.Sub(got.FromDate) != time.Hour || got.MaxCount != 0 {
+		t.Errorf("DeleteMessages filter = %+v, want TypeB over the last 1h, no max count", *got)
+	}
+}

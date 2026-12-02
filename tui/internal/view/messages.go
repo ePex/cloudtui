@@ -248,7 +248,7 @@ func NewMessagesView(a ui.MessagesHost, messageFilter *dialog.MessageFilter, sen
 			})
 			return nil
 		case event.Rune() == 'p':
-			mv.purge.start(mv.queueName, mv.restoreShortcuts, mv.Load, mv.showError)
+			mv.purge.start(mv.queueName, mv.query, mv.restoreShortcuts, mv.Load, mv.showError)
 			return nil
 		case event.Rune() == 'j':
 			return tcell.NewEventKey(tcell.KeyDown, 0, tcell.ModNone)
