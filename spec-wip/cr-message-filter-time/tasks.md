@@ -11,7 +11,7 @@ Every task leaves `task build:tui` and `task test:tui` green, with
    Absolute tab and `TimeRange.Label` to them; the message filter form
    uses them for From/To for now. Tests: parse/format round-trips with
    `time.Local` set to a non-UTC zone.
-2. [ ] **Millisecond precision to mq-proxy.** `toFilterDTO` formats
+2. [x] **Millisecond precision to mq-proxy.** `toFilterDTO` formats
    `fromDate`/`toDate` as `2006-01-02T15:04:05.000Z07:00`. Test: an
    end-of-day bound keeps `.999`.
 3. [ ] **`TimeRangeAny` + `ui.MessageQuery`.** New first mode (zero

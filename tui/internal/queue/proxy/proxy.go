@@ -94,16 +94,23 @@ type queueMessageFilter struct {
 	MaxCount  *int   `json:"maxCount,omitempty"`
 }
 
+// filterDateLayout is the wire format for fromDate/toDate: RFC3339 with
+// milliseconds. mq-proxy reads it with Instant.parse and compares
+// JMSTimestamp (epoch millis) inclusively, so seconds-only RFC3339 would
+// cut a whole-day upper bound (23:59:59.999, see ui.ParseFilterDate) back
+// to 23:59:59 and miss that second's messages.
+const filterDateLayout = "2006-01-02T15:04:05.000Z07:00"
+
 // toFilterDTO converts a queue.MessageFilter (Go-side, MaxCount 0 means
 // "unlimited") into the wire shape mq-proxy expects (MaxCount omitted
 // entirely means "unlimited" — a present 0 would mean "match nothing").
 func toFilterDTO(f queue.MessageFilter) queueMessageFilter {
 	dto := queueMessageFilter{JMSType: f.JMSType, MessageID: f.MessageID}
 	if !f.FromDate.IsZero() {
-		dto.FromDate = f.FromDate.UTC().Format(time.RFC3339)
+		dto.FromDate = f.FromDate.UTC().Format(filterDateLayout)
 	}
 	if !f.ToDate.IsZero() {
-		dto.ToDate = f.ToDate.UTC().Format(time.RFC3339)
+		dto.ToDate = f.ToDate.UTC().Format(filterDateLayout)
 	}
 	if f.MaxCount > 0 {
 		maxCount := f.MaxCount
