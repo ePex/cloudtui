@@ -5,8 +5,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/ePex/cloudtui/tui/internal/queue"
 )
 
 // filterDateLayout is the bare "YYYY-MM-DD" (date-only, no time-of-day)
@@ -53,7 +51,7 @@ const endOfDay = 24*time.Hour - time.Millisecond
 //
 // An empty (post-trim) s returns the zero time with no error — "unset".
 // label is used only to name the field in the returned error. Shared by
-// ParseMessageFilterForm and the time range modal's Absolute tab.
+// by the time range modal's Absolute tab.
 func ParseFilterDate(label, s string, bound FilterBound) (time.Time, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -93,29 +91,21 @@ func FormatFilterBound(t time.Time, bound FilterBound) string {
 	return t.Format(filterDateTimeLayout)
 }
 
-// ParseMessageFilterForm parses the message filter form's four field values
-// into a queue.MessageFilter. from/to accept any format ParseFilterDate
-// does. maxCount must be a non-negative integer; empty fields
-// are left unset (zero value).
-func ParseMessageFilterForm(jmsType, from, to, maxCount string) (queue.MessageFilter, error) {
-	f := queue.MessageFilter{JMSType: strings.TrimSpace(jmsType)}
-
-	var err error
-	if f.FromDate, err = ParseFilterDate("from", from, BoundStart); err != nil {
-		return queue.MessageFilter{}, err
-	}
-	if f.ToDate, err = ParseFilterDate("to", to, BoundEnd); err != nil {
-		return queue.MessageFilter{}, err
-	}
+// ParseMessageFilterForm parses the message filter form's JMS Type and
+// Max Count fields into a MessageQuery with no time range — the form's
+// Time range row supplies that already parsed. maxCount must be a
+// non-negative integer; empty fields are left unset (zero value).
+func ParseMessageFilterForm(jmsType, maxCount string) (MessageQuery, error) {
+	q := MessageQuery{JMSType: strings.TrimSpace(jmsType)}
 
 	maxCount = strings.TrimSpace(maxCount)
 	if maxCount != "" {
 		n, err := strconv.Atoi(maxCount)
 		if err != nil || n < 0 {
-			return queue.MessageFilter{}, fmt.Errorf("invalid max count %q: want a non-negative integer", maxCount)
+			return MessageQuery{}, fmt.Errorf("invalid max count %q: want a non-negative integer", maxCount)
 		}
-		f.MaxCount = n
+		q.MaxCount = n
 	}
 
-	return f, nil
+	return q, nil
 }

@@ -419,7 +419,7 @@ func TestViewsFullyRecolorOnLiveThemeSwitch(t *testing.T) {
 			return v, nil
 		}},
 		{"MessagesView", func(t *testing.T, host *fakeViewHost) (themedView, func()) {
-			v := NewMessagesView(host, dialog.NewMessageFilter(host),
+			v := NewMessagesView(host, dialog.NewMessageFilter(host, dialog.NewTimeRangeModal(host)),
 				dialog.NewSendMessageOverlay(host, dialog.NewSnippetPicker(host, snippet.NewStore("")), dialog.NewConfirmDialog(host)),
 				dialog.NewConfirmDialog(host), dialog.NewMovePicker(host), dialog.NewJMSTypePrompt(host), dialog.NewTextPrompt(host), func(string, queue.Message) {})
 			v.searchInput.SetText("ord")

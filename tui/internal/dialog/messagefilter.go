@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -40,27 +39,29 @@ func scanStatus(scan ui.JMSTypeScan) string {
 }
 
 // MessageFilter is the server-side message filter overlay (FE 46) — the
-// counterpart to messagesView's quick search: JMS type + date range + max
+// counterpart to messagesView's quick search: JMS type + time range + max
 // count, applied by the backend rather than client-side.
 type MessageFilter struct {
 	host        ui.Host
 	form        *tview.Form
 	jmsTypeItem *tview.InputField
+	timeRange   *timeRangeField
 	ac          *jmsTypeAutocomplete
 	visible     bool
 	scanned     []string // extra JMS types found by the last scan this dialog session; nil until a scan completes
 	scanning    bool     // true while a scan is in flight, to ignore a duplicate trigger
 }
 
-// NewMessageFilter builds the message filter overlay's form.
-func NewMessageFilter(host ui.Host) *MessageFilter {
+// NewMessageFilter builds the message filter overlay's form. Its Time
+// range row opens timeRangeModal.
+func NewMessageFilter(host ui.Host, timeRangeModal *TimeRangeModal) *MessageFilter {
 	mf := &MessageFilter{host: host}
 	mf.form = tview.NewForm()
 	mf.form.SetBorder(true).SetTitle(" Message Filter ")
+	mf.timeRange = newTimeRangeField(timeRangeModal, func() { host.SetFocus(mf.form) })
 	mf.form.
 		AddInputField("JMS Type", "", 30, nil, nil).
-		AddInputField("From (RFC3339 or YYYY-MM-DD)", "", 30, nil, nil).
-		AddInputField("To (RFC3339 or YYYY-MM-DD)", "", 30, nil, nil).
+		AddFormItem(mf.timeRange.field).
 		AddInputField("Max Count", "", 10, nil, nil).
 		AddButton("Apply", func() { mf.apply() }).
 		AddButton("Clear", func() { mf.clear() }).
@@ -158,10 +159,8 @@ func (mf *MessageFilter) Show() {
 	mf.scanning = false
 	mf.ac.reset()
 
-	// Until the form has a time range row of its own, a relative range
-	// prefills as the window it covers right now.
-	f := mf.host.MessagesQuery().Resolve(time.Now())
-	ui.SetInputFieldText(mf.jmsTypeItem, f.JMSType)
+	q := mf.host.MessagesQuery()
+	ui.SetInputFieldText(mf.jmsTypeItem, q.JMSType)
 	// SetText doesn't itself refresh an active SetAutocompleteFunc
 	// drop-down (only a live keystroke does) — without this, the field
 	// shows whatever suggestions were current at SetAutocompleteFunc's
@@ -169,13 +168,12 @@ func (mf *MessageFilter) Show() {
 	// empty aside from the sentinel), same gotcha as the ':' prompt (see
 	// spec/01) and its fix.
 	mf.jmsTypeItem.Autocomplete()
-	ui.SetInputFieldText(mf.form.GetFormItem(1).(*tview.InputField), ui.FormatFilterBound(f.FromDate, ui.BoundStart))
-	ui.SetInputFieldText(mf.form.GetFormItem(2).(*tview.InputField), ui.FormatFilterBound(f.ToDate, ui.BoundEnd))
+	mf.timeRange.set(q.Range)
 	maxCount := ""
-	if f.MaxCount > 0 {
-		maxCount = fmt.Sprintf("%d", f.MaxCount)
+	if q.MaxCount > 0 {
+		maxCount = fmt.Sprintf("%d", q.MaxCount)
 	}
-	ui.SetInputFieldText(mf.form.GetFormItem(3).(*tview.InputField), maxCount)
+	ui.SetInputFieldText(mf.maxCountItem(), maxCount)
 
 	mf.host.ShowPage("message-filter")
 	// tview.Form remembers its focused item across Show calls; without
@@ -210,25 +208,24 @@ func (mf *MessageFilter) Primitive() tview.Primitive { return mf.form }
 // Visible reports whether MessageFilter is currently shown.
 func (mf *MessageFilter) Visible() bool { return mf.visible }
 
-// apply parses the form's fields, and — on success — sets it as
-// messagesV's active filter, closes the overlay, and reloads. On a parse
-// error, the status bar reports it and the form stays open for correction.
-func (mf *MessageFilter) apply() {
-	jmsType := mf.jmsTypeItem.GetText()
-	from := mf.form.GetFormItem(1).(*tview.InputField).GetText()
-	to := mf.form.GetFormItem(2).(*tview.InputField).GetText()
-	maxCount := mf.form.GetFormItem(3).(*tview.InputField).GetText()
+// maxCountItem is the form's Max Count field.
+func (mf *MessageFilter) maxCountItem() *tview.InputField {
+	return mf.form.GetFormItem(2).(*tview.InputField)
+}
 
-	filter, err := ui.ParseMessageFilterForm(jmsType, from, to, maxCount)
+// apply parses the form's fields, and — on success — sets them, with the
+// Time range row's selection, as messagesV's active filter, closes the
+// overlay, and reloads. On a parse error, the status bar reports it and
+// the form stays open for correction. Only here does a range picked in the
+// modal take effect; Cancel/Esc drops it.
+func (mf *MessageFilter) apply() {
+	q, err := ui.ParseMessageFilterForm(mf.jmsTypeItem.GetText(), mf.maxCountItem().GetText())
 	if err != nil {
 		mf.host.SetStatus(fmt.Sprintf("[red]%s[-]", err))
 		return
 	}
+	q.Range = mf.timeRange.tr
 
-	q := ui.MessageQuery{JMSType: filter.JMSType, MaxCount: filter.MaxCount}
-	if !filter.FromDate.IsZero() || !filter.ToDate.IsZero() {
-		q.Range = ui.TimeRange{Mode: ui.TimeRangeAbsolute, From: filter.FromDate, To: filter.ToDate}
-	}
 	mf.host.ApplyMessagesQuery(q)
 	mf.close()
 }
@@ -236,9 +233,9 @@ func (mf *MessageFilter) apply() {
 // clear resets the form and messagesV's active filter, closes the
 // overlay, and reloads.
 func (mf *MessageFilter) clear() {
-	for i := 0; i < 4; i++ {
-		mf.form.GetFormItem(i).(*tview.InputField).SetText("")
-	}
+	mf.jmsTypeItem.SetText("")
+	mf.timeRange.set(ui.TimeRange{})
+	mf.maxCountItem().SetText("")
 	mf.host.ApplyMessagesQuery(ui.MessageQuery{})
 	mf.close()
 }

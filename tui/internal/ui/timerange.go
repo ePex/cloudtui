@@ -64,6 +64,15 @@ func (tr TimeRange) Bounds(now time.Time) (start, end time.Time) {
 	return now.Add(-TimeRangePresets[tr.PresetIdx].Duration), now
 }
 
+// QueryLabel renders tr for the message filter and purge/move-all: like
+// Label, but a relative preset reads "last 1h" rather than a bare "1h".
+func (tr TimeRange) QueryLabel() string {
+	if tr.Mode == TimeRangeRelative {
+		return "last " + tr.Label()
+	}
+	return tr.Label()
+}
+
 // Label renders tr for display in a view's title. Absolute From/To go
 // through FormatFilterBound, which renders them in local time — matching
 // the results table's own timestamp display (repaint's

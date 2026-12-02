@@ -4,8 +4,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/ePex/cloudtui/tui/internal/queue"
 )
 
 // testZone is a fixed, non-UTC local zone for tests: with the machine
@@ -95,88 +93,22 @@ func TestFilterBoundRoundTrip(t *testing.T) {
 
 func TestParseMessageFilterForm(t *testing.T) {
 	tests := []struct {
-		name                   string
-		jmsType, from, to, max string
-		want                   queue.MessageFilter
-		wantErr                bool
+		name         string
+		jmsType, max string
+		want         MessageQuery
+		wantErr      bool
 	}{
-		{
-			name: "all empty",
-			want: queue.MessageFilter{},
-		},
-		{
-			name:    "jms type only",
-			jmsType: "order-created",
-			want:    queue.MessageFilter{JMSType: "order-created"},
-		},
-		{
-			name: "RFC3339 dates",
-			from: "2025-01-31T08:30:00Z", to: "2025-02-01T17:00:00Z",
-			want: queue.MessageFilter{
-				FromDate: time.Date(2025, 1, 31, 8, 30, 0, 0, time.UTC),
-				ToDate:   time.Date(2025, 2, 1, 17, 0, 0, 0, time.UTC),
-			},
-		},
-		{
-			name: "date-only dates cover whole local days",
-			from: "2025-01-31", to: "2025-02-01",
-			want: queue.MessageFilter{
-				FromDate: time.Date(2025, 1, 31, 0, 0, 0, 0, testZone),
-				ToDate:   time.Date(2025, 2, 1, 23, 59, 59, 999_000_000, testZone),
-			},
-		},
-		{
-			name: "date+time dates (minute precision, no timezone) taken as local time",
-			from: "2025-01-31 08:30", to: "2025-02-01 17:00",
-			want: queue.MessageFilter{
-				FromDate: time.Date(2025, 1, 31, 8, 30, 0, 0, testZone),
-				ToDate:   time.Date(2025, 2, 1, 17, 0, 0, 0, testZone),
-			},
-		},
-		{
-			name: "max count",
-			max:  "100",
-			want: queue.MessageFilter{MaxCount: 100},
-		},
-		{
-			name: "max count zero",
-			max:  "0",
-			want: queue.MessageFilter{MaxCount: 0},
-		},
-		{
-			name:    "combined",
-			jmsType: "order-created", from: "2025-01-31", max: "10",
-			want: queue.MessageFilter{
-				JMSType:  "order-created",
-				FromDate: time.Date(2025, 1, 31, 0, 0, 0, 0, testZone),
-				MaxCount: 10,
-			},
-		},
-		{
-			name:    "invalid from date",
-			from:    "not-a-date",
-			wantErr: true,
-		},
-		{
-			name:    "invalid to date",
-			to:      "not-a-date",
-			wantErr: true,
-		},
-		{
-			name:    "invalid max count",
-			max:     "abc",
-			wantErr: true,
-		},
-		{
-			name:    "negative max count",
-			max:     "-1",
-			wantErr: true,
-		},
+		{name: "all empty", want: MessageQuery{}},
+		{name: "jms type only, trimmed", jmsType: " order-created ", want: MessageQuery{JMSType: "order-created"}},
+		{name: "max count", max: "100", want: MessageQuery{MaxCount: 100}},
+		{name: "max count zero", max: "0", want: MessageQuery{}},
+		{name: "combined", jmsType: "order-created", max: "10", want: MessageQuery{JMSType: "order-created", MaxCount: 10}},
+		{name: "invalid max count", max: "abc", wantErr: true},
+		{name: "negative max count", max: "-1", wantErr: true},
 	}
-	useTestZone(t)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := ParseMessageFilterForm(tt.jmsType, tt.from, tt.to, tt.max)
+			got, err := ParseMessageFilterForm(tt.jmsType, tt.max)
 			if tt.wantErr {
 				if err == nil {
 					t.Fatalf("ParseMessageFilterForm() error = nil, want an error")
@@ -186,8 +118,7 @@ func TestParseMessageFilterForm(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ParseMessageFilterForm() error = %v", err)
 			}
-			if !got.FromDate.Equal(tt.want.FromDate) || !got.ToDate.Equal(tt.want.ToDate) ||
-				got.JMSType != tt.want.JMSType || got.MaxCount != tt.want.MaxCount {
+			if got != tt.want {
 				t.Errorf("ParseMessageFilterForm() = %+v, want %+v", got, tt.want)
 			}
 		})

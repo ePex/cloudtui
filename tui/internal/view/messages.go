@@ -495,11 +495,8 @@ func describeMessageQuery(q ui.MessageQuery) string {
 	if q.JMSType != "" {
 		parts = append(parts, "type="+q.JMSType)
 	}
-	switch q.Range.Mode {
-	case ui.TimeRangeRelative:
-		parts = append(parts, "last "+q.Range.Label())
-	case ui.TimeRangeAbsolute:
-		parts = append(parts, q.Range.Label())
+	if q.Range.Mode != ui.TimeRangeAny {
+		parts = append(parts, q.Range.QueryLabel())
 	}
 	maxCount := q.MaxCount
 	if maxCount <= 0 {

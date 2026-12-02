@@ -26,7 +26,7 @@ Every task leaves `task build:tui` and `task test:tui` green, with
    `MessagesFilter`/`ApplyMessagesFilter`, `load` resolving on every
    load/refresh, title summary (`last 1h`, ranges). Update `ui.Host`
    test doubles. Tests: resolve on reload, title text.
-6. [ ] **Message filter form: Time range row.** Replace From/To with the
+6. [x] **Message filter form: Time range row.** Replace From/To with the
    read-only row opening the modal (Enter handled in the input capture);
    pending range committed by Apply; Clear → any time; prefill on Show.
    Tests: prefill, apply, clear, typing ignored.

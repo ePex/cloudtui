@@ -195,7 +195,7 @@ func TestDialogsFullyRecolorOnLiveThemeSwitch(t *testing.T) {
 			return ce, func() { ce.Show(host.cfg.Connections[0], false, host.cfg.Connections[0].Name) }
 		}},
 		{"MessageFilter", false, func(t *testing.T, host *testHost) (overlay, func()) {
-			mf := NewMessageFilter(host)
+			mf := NewMessageFilter(host, NewTimeRangeModal(host))
 			return mf, mf.Show
 		}},
 		{"JMSTypePrompt", false, func(t *testing.T, host *testHost) (overlay, func()) {

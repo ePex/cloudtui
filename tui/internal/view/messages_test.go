@@ -21,7 +21,7 @@ import (
 func newTestMessagesView(t *testing.T) (*fakeViewHost, *dialog.ConfirmDialog, *dialog.MovePicker, *MessagesView) {
 	t.Helper()
 	host := newFakeViewHost()
-	messageFilter := dialog.NewMessageFilter(host)
+	messageFilter := dialog.NewMessageFilter(host, dialog.NewTimeRangeModal(host))
 	sendMessage := dialog.NewSendMessageOverlay(host, dialog.NewSnippetPicker(host, snippet.NewStore("")), dialog.NewConfirmDialog(host))
 	confirm := dialog.NewConfirmDialog(host)
 	movePicker := dialog.NewMovePicker(host)
@@ -219,7 +219,7 @@ func TestMessagesViewWrapNavigationSkipsContinuationRows(t *testing.T) {
 
 func TestMessagesViewWrapSelectedFuncOpensCorrectMessage(t *testing.T) {
 	host := newFakeViewHost()
-	messageFilter := dialog.NewMessageFilter(host)
+	messageFilter := dialog.NewMessageFilter(host, dialog.NewTimeRangeModal(host))
 	sendMessage := dialog.NewSendMessageOverlay(host, dialog.NewSnippetPicker(host, snippet.NewStore("")), dialog.NewConfirmDialog(host))
 	confirm := dialog.NewConfirmDialog(host)
 	movePicker := dialog.NewMovePicker(host)
@@ -867,7 +867,7 @@ func newTestMessagesViewWithDrawSignal(t *testing.T, b *fakeQueueBackend) (*draw
 	base := newFakeViewHost()
 	base.backend = b
 	host := &drawSignalingHost{fakeViewHost: base, drawn: make(chan struct{}, 4)}
-	mv := NewMessagesView(host, dialog.NewMessageFilter(host),
+	mv := NewMessagesView(host, dialog.NewMessageFilter(host, dialog.NewTimeRangeModal(host)),
 		dialog.NewSendMessageOverlay(host, dialog.NewSnippetPicker(host, snippet.NewStore("")), dialog.NewConfirmDialog(host)),
 		dialog.NewConfirmDialog(host), dialog.NewMovePicker(host), dialog.NewJMSTypePrompt(host), dialog.NewTextPrompt(host),
 		func(string, queue.Message) {})
