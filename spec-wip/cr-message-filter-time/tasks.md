@@ -47,7 +47,7 @@ Every task leaves `task build:tui` and `task test:tui` green, with
 11. [x] **`M` in the messages view.** Binding + shortcut hint, prefill
     from the active query, reload on done. Tests: key opens the prompt
     prefilled, reload after done.
-12. [ ] **Live verification** (`verify-live`, both Jolokia and
+12. [x] **Live verification** (`verify-live`, both Jolokia and
     mq-proxy):
     - Filter `last 15m` on a freshly seeded queue shows the new
       messages; wait past the window, `r` → they drop out.
@@ -65,3 +65,34 @@ Every task leaves `task build:tui` and `task test:tui` green, with
     - Purge/move-all with neither type nor range still take the native
       path (whole queue emptied/moved).
     - Run `task smoke:test`.
+
+    Checked 2026-12-02 against the local broker, scratch queues
+    `cr-mft-a`/`cr-mft-b` (removed afterwards), temp HOME and a separate
+    tmux server:
+    - Jolokia: `last 15m` showed all 25 (title `last 15m max=500`);
+      `from 2026-12-02 19:12` showed only the 5 messages sent at 19:12;
+      bare `2026-12-02 → 2026-12-02` showed all 25 and reopened as bare
+      dates, re-apply unchanged; both-blank Absolute refused with the
+      status hint; typing in the Time range row ignored, focus back on
+      the form after the modal.
+    - mq-proxy: bare-date day window showed all 13 (millisecond end bound
+      accepted); `until 2026-12-02 19:16` showed the 10 earlier ones only.
+    - Moving window (mq-proxy): `last 15m` on `cr-mft-a` showed 23 at
+      19:20; after 19:26:32, `r` showed 3 (the 19:11 batch dropped out).
+    - Purge: queue-list `p` started empty (messages-view filter not
+      carried over); time-only `from … 19:12` confirm read
+      `Purge "cr-mft-b"? All messages (from 2026-12-02 19:12) will be
+      deleted.` and fit the box. Messages-view `p` on mq-proxy prefilled
+      `until … 19:16` and deleted 10 of 13, keeping the 3 later ones.
+    - Move-all: messages-view `M` (Jolokia and mq-proxy) prefilled type
+      and range, moved only the matching 5 / 3, view reloaded; status
+      e.g. `Moved 3 TypeB message(s) (from 2026-12-02 19:16) from …`.
+      Shortcut panel shows `p/M purge/move queue`.
+    - Unfiltered purge (mq-proxy) and queue-list move-all: old wording,
+      whole queue emptied/moved (4 and 23 messages).
+    - Datadog Logs: no "any time" entry; bare dates applied and reopened
+      as bare dates. The title label wasn't visible live (it only
+      updates after a successful search, and no Datadog token was set);
+      unit tests cover it.
+    - `task smoke:test` passed, run with its own temp HOME and a tmux
+      `-L` wrapper (it targets `$HOME/.cloudtui` and plain tmux).
