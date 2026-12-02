@@ -40,7 +40,7 @@ Every task leaves `task build:tui` and `task test:tui` green, with
    status, `unlessQueueEmptied`/`filteredRemainderWarning` on
    "filtered"; messages view prefills from its query (minus MaxCount),
    queue list starts empty. Tests: dispatch, wording, prefill.
-9. [ ] **Extract `moveAllFlow`.** Move queue-list move-all into
+9. [x] **Extract `moveAllFlow`.** Move queue-list move-all into
    `view/moveall.go` with no behavior change. Tests moved along.
 10. [ ] **Move-all uses the query.** Same as task 8 for move-all
     (dispatch, wording, warnings). Tests: dispatch, wording.
