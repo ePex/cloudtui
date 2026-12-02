@@ -17,6 +17,18 @@ func newTestTimeRangeModal(t *testing.T) (*TimeRangeModal, *testHost) {
 	return NewTimeRangeModal(host), host
 }
 
+// testZone is a fixed, non-UTC local zone for tests: with the machine
+// running in UTC, a local-vs-UTC mix-up would go unnoticed.
+var testZone = time.FixedZone("UTC+2", 2*60*60)
+
+// useTestZone sets time.Local to testZone for the rest of the test.
+func useTestZone(t *testing.T) {
+	t.Helper()
+	orig := time.Local
+	time.Local = testZone
+	t.Cleanup(func() { time.Local = orig })
+}
+
 func TestShowTimeRangeModalRelativePrefill(t *testing.T) {
 	tm, _ := newTestTimeRangeModal(t)
 	current := ui.TimeRange{Mode: ui.TimeRangeRelative, PresetIdx: 3}
@@ -39,7 +51,7 @@ func TestShowTimeRangeModalAbsolutePrefill(t *testing.T) {
 	// Non-midnight times so the assertions also prove the time of day
 	// survives the round trip, not just the date (spec/53 revision — the
 	// Absolute tab must support setting a time, not only a date).
-	// Constructed in time.Local (not UTC): formatTimeRangeDateTime
+	// Constructed in time.Local (not UTC): ui.FormatFilterBound
 	// renders via .Local(), so this is what makes the expected wall-clock
 	// strings below correct regardless of the machine's timezone.
 	from := time.Date(2026, 8, 1, 9, 30, 0, 0, time.Local)
@@ -175,6 +187,7 @@ func TestApplyTimeRangeRelative(t *testing.T) {
 }
 
 func TestApplyTimeRangeAbsoluteValid(t *testing.T) {
+	useTestZone(t)
 	tm, _ := newTestTimeRangeModal(t)
 	var got ui.TimeRange
 	applied := false
@@ -190,13 +203,40 @@ func TestApplyTimeRangeAbsoluteValid(t *testing.T) {
 	if !applied {
 		t.Fatal("TimeRangeModal.applyAbsolute() did not call onApply")
 	}
-	wantFrom := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
-	wantTo := time.Date(2026, 8, 2, 0, 0, 0, 0, time.UTC)
+	// Bare dates are whole local days: From at the start of the 1st,
+	// Until at the end of the 2nd.
+	wantFrom := time.Date(2026, 8, 1, 0, 0, 0, 0, testZone)
+	wantTo := time.Date(2026, 8, 2, 23, 59, 59, 999_000_000, testZone)
 	if got.Mode != ui.TimeRangeAbsolute || !got.From.Equal(wantFrom) || !got.To.Equal(wantTo) {
 		t.Errorf("onApply got %+v, want mode=absolute from=%v to=%v", got, wantFrom, wantTo)
 	}
 	if tm.visible {
 		t.Error("TimeRangeModal.applyAbsolute() did not close the modal")
+	}
+}
+
+// TestTimeRangeModalBareDatesRoundTrip: a whole-day range applied from
+// bare dates prefills as the same bare dates, so re-applying it unedited
+// keeps the window instead of shifting it to a time of day.
+func TestTimeRangeModalBareDatesRoundTrip(t *testing.T) {
+	useTestZone(t)
+	tm, _ := newTestTimeRangeModal(t)
+	var first ui.TimeRange
+	tm.Show(ui.TimeRange{Mode: ui.TimeRangeAbsolute}, func(tr ui.TimeRange) { first = tr })
+	tm.absoluteForm.GetFormItem(0).(*tview.InputField).SetText("2026-12-01")
+	tm.absoluteForm.GetFormItem(1).(*tview.InputField).SetText("2026-12-01")
+	tm.applyAbsolute()
+
+	var second ui.TimeRange
+	tm.Show(first, func(tr ui.TimeRange) { second = tr })
+	for i, want := range []string{"2026-12-01", "2026-12-01"} {
+		if got := tm.absoluteForm.GetFormItem(i).(*tview.InputField).GetText(); got != want {
+			t.Errorf("field %d prefilled as %q, want %q", i, got, want)
+		}
+	}
+	tm.applyAbsolute()
+	if !second.From.Equal(first.From) || !second.To.Equal(first.To) {
+		t.Errorf("re-applied range = %v → %v, want unchanged %v → %v", second.From, second.To, first.From, first.To)
 	}
 }
 

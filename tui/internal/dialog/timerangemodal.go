@@ -2,7 +2,6 @@ package dialog
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -102,29 +101,12 @@ func (tm *TimeRangeModal) Show(current ui.TimeRange, onApply func(ui.TimeRange))
 	// harmlessly clears the other tab's stale state from a previous
 	// view/session instead of leaving it stuck on whatever was there last.
 	tm.relativeList.SetCurrentItem(current.PresetIdx)
-	ui.SetInputFieldText(tm.absoluteForm.GetFormItem(0).(*tview.InputField), formatTimeRangeDateTime(current.From))
-	ui.SetInputFieldText(tm.absoluteForm.GetFormItem(1).(*tview.InputField), formatTimeRangeDateTime(current.To))
+	ui.SetInputFieldText(tm.absoluteForm.GetFormItem(0).(*tview.InputField), ui.FormatFilterBound(current.From, ui.BoundStart))
+	ui.SetInputFieldText(tm.absoluteForm.GetFormItem(1).(*tview.InputField), ui.FormatFilterBound(current.To, ui.BoundEnd))
 
 	tm.host.ShowPage("time-range")
 	tm.visible = true
 	tm.switchTab(current.Mode)
-}
-
-// formatTimeRangeDateTime renders t for the Absolute tab's From/Until
-// fields, or "" for a zero value (unset). Unlike formatFilterDate (used by
-// the message filter, date-only), this keeps minute precision — the same
-// "2006-01-02 15:04" layout ui.TimeRange.Label() already renders an absolute
-// range with, and the same layout parseFilterDate accepts back (as local
-// time — see its doc comment), so a value round-trips through
-// prefill/parse without losing or shifting the time of day. t is stored
-// internally as UTC (parseFilterDate's t.UTC()); .Local() here is what
-// makes the round trip actually land back on what the user typed, instead
-// of the UTC-shifted equivalent.
-func formatTimeRangeDateTime(t time.Time) string {
-	if t.IsZero() {
-		return ""
-	}
-	return t.Local().Format("2006-01-02 15:04")
 }
 
 // close hides the overlay without applying anything. Focus goes to
@@ -219,20 +201,20 @@ func (tm *TimeRangeModal) applyRelative(presetIdx int) {
 }
 
 // applyAbsolute parses the Absolute tab's From/Until fields via the
-// shared parseFilterDate (RFC3339, local "YYYY-MM-DD HH:MM", or UTC bare
-// "YYYY-MM-DD" — see messages.go). On a parse error, the status bar
+// shared ui.ParseFilterDate (RFC3339, local "YYYY-MM-DD HH:MM", or a bare
+// "YYYY-MM-DD" covering that whole local day). On a parse error, the status bar
 // reports it and the modal stays open for correction — same pattern as
 // messageFilter.apply.
 func (tm *TimeRangeModal) applyAbsolute() {
 	from := tm.absoluteForm.GetFormItem(0).(*tview.InputField).GetText()
 	until := tm.absoluteForm.GetFormItem(1).(*tview.InputField).GetText()
 
-	fromT, err := ui.ParseFilterDate("from", from)
+	fromT, err := ui.ParseFilterDate("from", from, ui.BoundStart)
 	if err != nil {
 		tm.host.SetStatus(fmt.Sprintf("[red]%s[-]", err))
 		return
 	}
-	untilT, err := ui.ParseFilterDate("until", until)
+	untilT, err := ui.ParseFilterDate("until", until, ui.BoundEnd)
 	if err != nil {
 		tm.host.SetStatus(fmt.Sprintf("[red]%s[-]", err))
 		return

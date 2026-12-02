@@ -39,13 +39,24 @@ func TestTimeRangeLabel(t *testing.T) {
 	})
 
 	t.Run("absolute renders both timestamps in local time", func(t *testing.T) {
-		// Label renders via .Local() (matches the results table's own
-		// timestamp display) — built via time.Local, not a hardcoded UTC
-		// offset, so this passes regardless of the machine's timezone.
-		from := time.Date(2026, 8, 1, 9, 30, 0, 0, time.Local)
-		to := time.Date(2026, 8, 2, 17, 45, 0, 0, time.Local)
+		useTestZone(t)
+		// UTC instants, as ParseFilterDate stores them: 07:30Z is 09:30
+		// in testZone.
+		from := time.Date(2026, 8, 1, 7, 30, 0, 0, time.UTC)
+		to := time.Date(2026, 8, 2, 15, 45, 0, 0, time.UTC)
 		tr := TimeRange{Mode: TimeRangeAbsolute, From: from, To: to}
 		want := "2026-08-01 09:30 → 2026-08-02 17:45"
+		if got := tr.Label(); got != want {
+			t.Errorf("label = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("absolute whole days render as bare dates", func(t *testing.T) {
+		useTestZone(t)
+		from := time.Date(2026, 12, 1, 0, 0, 0, 0, testZone)
+		to := time.Date(2026, 12, 1, 23, 59, 59, 999_000_000, testZone)
+		tr := TimeRange{Mode: TimeRangeAbsolute, From: from, To: to}
+		want := "2026-12-01 → 2026-12-01"
 		if got := tr.Label(); got != want {
 			t.Errorf("label = %q, want %q", got, want)
 		}

@@ -4,10 +4,12 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 
+	"github.com/ePex/cloudtui/tui/internal/queue"
 	"github.com/ePex/cloudtui/tui/internal/ui"
 )
 
@@ -327,5 +329,27 @@ func TestMessageFilterArrowChoiceOfScanEntryRunsTheScan(t *testing.T) {
 	}
 	if got := mf.jmsTypeItem.GetText(); got != "Ty" {
 		t.Errorf("field = %q, want the typed %q — the scan entry never goes into the field", got, "Ty")
+	}
+}
+
+// TestMessageFilterKeepsTimeOfDayOnReopen is a regression test: Show used
+// to prefill From/To date-only, so re-applying the reopened form silently
+// widened a "15:30 → 16:00" window to whole days.
+func TestMessageFilterKeepsTimeOfDayOnReopen(t *testing.T) {
+	useTestZone(t)
+	mf, host := newTestMessageFilter(t)
+	host.messagesFilter = queue.MessageFilter{
+		FromDate: time.Date(2026, 12, 1, 15, 30, 0, 0, testZone),
+		ToDate:   time.Date(2026, 12, 1, 16, 0, 0, 0, testZone),
+	}
+
+	mf.Show()
+	mf.apply()
+
+	if host.appliedFilter == nil {
+		t.Fatal("apply() didn't apply a filter")
+	}
+	if got := *host.appliedFilter; !got.FromDate.Equal(host.messagesFilter.FromDate) || !got.ToDate.Equal(host.messagesFilter.ToDate) {
+		t.Errorf("re-applied window = %v → %v, want unchanged %v → %v", got.FromDate, got.ToDate, host.messagesFilter.FromDate, host.messagesFilter.ToDate)
 	}
 }

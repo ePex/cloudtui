@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -168,8 +167,8 @@ func (mf *MessageFilter) Show() {
 	// empty aside from the sentinel), same gotcha as the ':' prompt (see
 	// spec/01) and its fix.
 	mf.jmsTypeItem.Autocomplete()
-	ui.SetInputFieldText(mf.form.GetFormItem(1).(*tview.InputField), formatFilterDate(f.FromDate))
-	ui.SetInputFieldText(mf.form.GetFormItem(2).(*tview.InputField), formatFilterDate(f.ToDate))
+	ui.SetInputFieldText(mf.form.GetFormItem(1).(*tview.InputField), ui.FormatFilterBound(f.FromDate, ui.BoundStart))
+	ui.SetInputFieldText(mf.form.GetFormItem(2).(*tview.InputField), ui.FormatFilterBound(f.ToDate, ui.BoundEnd))
 	maxCount := ""
 	if f.MaxCount > 0 {
 		maxCount = fmt.Sprintf("%d", f.MaxCount)
@@ -182,15 +181,6 @@ func (mf *MessageFilter) Show() {
 	mf.form.SetFocus(0)
 	mf.host.SetFocus(mf.form)
 	mf.visible = true
-}
-
-// formatFilterDate renders t for the filter form's From/To fields, or ""
-// for a zero value (unset).
-func formatFilterDate(t time.Time) string {
-	if t.IsZero() {
-		return ""
-	}
-	return t.Format("2006-01-02")
 }
 
 // close hides the overlay and returns focus to the messages table,

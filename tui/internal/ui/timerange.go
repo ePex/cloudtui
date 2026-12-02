@@ -54,14 +54,13 @@ func (tr TimeRange) Bounds(now time.Time) (start, end time.Time) {
 	return now.Add(-TimeRangePresets[tr.PresetIdx].Duration), now
 }
 
-// Label renders tr for display in a view's title. Absolute From/To are
-// stored as UTC (see ParseFilterDate); .Local() here matches the results
-// table's own timestamp display (repaint's e.Timestamp.Local()) — showing
-// the UTC instant directly would silently disagree with what the table
-// rows and the Absolute tab's fields themselves show for the same range.
+// Label renders tr for display in a view's title. Absolute From/To go
+// through FormatFilterBound, which renders them in local time — matching
+// the results table's own timestamp display (repaint's
+// e.Timestamp.Local()) and the Absolute tab's fields for the same range.
 func (tr TimeRange) Label() string {
 	if tr.Mode == TimeRangeAbsolute {
-		return tr.From.Local().Format("2006-01-02 15:04") + " → " + tr.To.Local().Format("2006-01-02 15:04")
+		return FormatFilterBound(tr.From, BoundStart) + " → " + FormatFilterBound(tr.To, BoundEnd)
 	}
 	return TimeRangePresets[tr.PresetIdx].Label
 }

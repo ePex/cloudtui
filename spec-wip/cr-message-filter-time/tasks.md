@@ -4,7 +4,7 @@ Each task needs its own approval before it's implemented (CLAUDE.md).
 Every task leaves `task build:tui` and `task test:tui` green, with
 `gofmt` and `go vet` clean.
 
-1. [ ] **Date-only bounds + shared formatter.** Bound-aware
+1. [x] **Date-only bounds + shared formatter.** Bound-aware
    `ui.ParseFilterDate` (bare date = local start/end of day,
    23:59:59.999), `ui.FormatFilterBound` (bare date for whole-day
    bounds, else `YYYY-MM-DD HH:MM` local). Switch the time range modal's

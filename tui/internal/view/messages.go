@@ -492,10 +492,10 @@ func describeMessageFilter(f queue.MessageFilter) string {
 		parts = append(parts, "type="+f.JMSType)
 	}
 	if !f.FromDate.IsZero() {
-		parts = append(parts, "from="+f.FromDate.Format("2006-01-02"))
+		parts = append(parts, "from="+ui.FormatFilterBound(f.FromDate, ui.BoundStart))
 	}
 	if !f.ToDate.IsZero() {
-		parts = append(parts, "to="+f.ToDate.Format("2006-01-02"))
+		parts = append(parts, "to="+ui.FormatFilterBound(f.ToDate, ui.BoundEnd))
 	}
 	if f.MaxCount > 0 {
 		parts = append(parts, fmt.Sprintf("max=%d", f.MaxCount))

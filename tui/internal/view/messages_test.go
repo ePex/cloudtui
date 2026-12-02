@@ -1113,3 +1113,22 @@ func TestMessagesViewRunBulkMove(t *testing.T) {
 		mu.Unlock()
 	}
 }
+
+// TestDescribeMessageFilterDates: the title shows the window in local
+// time, as the From/To fields do — a bare date for whole days, minutes
+// otherwise. It used to format the stored UTC instant date-only, which
+// showed the previous day east of UTC and dropped the time of day.
+func TestDescribeMessageFilterDates(t *testing.T) {
+	zone := time.FixedZone("UTC+2", 2*60*60)
+	orig := time.Local
+	time.Local = zone
+	t.Cleanup(func() { time.Local = orig })
+
+	f := queue.MessageFilter{
+		FromDate: time.Date(2026, 12, 1, 0, 0, 0, 0, zone).UTC(),
+		ToDate:   time.Date(2026, 12, 2, 16, 0, 0, 0, zone).UTC(),
+	}
+	if got, want := describeMessageFilter(f), "from=2026-12-01 to=2026-12-02 16:00"; got != want {
+		t.Errorf("describeMessageFilter() = %q, want %q", got, want)
+	}
+}
