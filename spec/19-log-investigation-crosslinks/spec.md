@@ -49,7 +49,15 @@ richer time-range picker that replaced both views' original preset-cycling.
 
 - Both `logSearchView` (CloudWatch) and `datadogLogsView` (Datadog) share
   one `App`-owned modal overlay, opened by pressing `t` in either view.
-  There is no more preset-cycling — `t` always opens the modal.
+  There is no more preset-cycling — `t` always opens the modal. The
+  message filter and the purge/move-all prompt (spec/08, spec/09) open
+  the same modal from their Time range row, with two differences for
+  those, where a time range is optional: the Relative tab starts with an
+  extra **any time** entry (no time filter), and the Absolute tab refuses
+  two blank fields (one blank field is an open-ended window). The Logs
+  views get neither. Opened from a form, the modal hands focus back to
+  that form when it closes (`Show`'s `onClose`); without one it focuses
+  the front view.
 - **Relative tab**: a fixed list — 15 minutes, 1 hour, 4 hours, 1 day, 2
   days, 3 days, 7 days, 15 days, 1 month (`1mo` approximated as 30 days —
   `time.Duration` has no calendar-aware month). Selecting one applies
@@ -57,13 +65,15 @@ richer time-range picker that replaced both views' original preset-cycling.
 - **Absolute tab**: `From`/`Until` fields, applied via an explicit Apply
   action. Accepted formats: RFC3339, bare date (`2006-01-02`), or date +
   time of day (`2006-01-02 15:04`, minute precision).
-  - The bare date-only format is interpreted as **UTC midnight**
-    (unchanged, pre-existing convention shared with the message-filter
-    date parser).
-  - The date+time format is interpreted as **local time**, converted to
-    UTC for storage — deliberately different from the bare-date format.
-    Both the modal's display and the view's title render times back via
-    `.Local()`, so what the user types round-trips as what they see.
+  - The bare date-only format is the **whole local day**: as From, its
+    start (00:00); as Until, its end (23:59:59.999, inclusive). So
+    `2026-12-01 → 2026-12-01` is all of December 1st.
+  - The date+time format is interpreted as **local time**.
+  - Both are converted to UTC for storage. The modal's fields and the
+    views' titles render a bound back in local time — a whole-day bound
+    as the bare date, anything else as `YYYY-MM-DD HH:MM` — so what the
+    user types round-trips as what they see, and re-applying unchanged
+    keeps the window exactly.
 - `R`/`A` (uppercase) switch tabs — not arrow keys, since `tview.InputField`
   already consumes Left/Right for in-field cursor movement on the
   Absolute tab's date fields. Up/Down stay reserved for list/field
@@ -77,21 +87,31 @@ richer time-range picker that replaced both views' original preset-cycling.
 ## Data & config
 
 ```go
-type timeRangeMode int
+// internal/ui/timerange.go
+type TimeRangeMode int
 const (
-    timeRangeRelative timeRangeMode = iota
-    timeRangeAbsolute
+    TimeRangeAny TimeRangeMode = iota // no time filter; message contexts only
+    TimeRangeRelative
+    TimeRangeAbsolute
 )
-type timeRange struct {
-    mode      timeRangeMode
-    presetIdx int       // meaningful when mode == timeRangeRelative
-    from, to  time.Time // meaningful when mode == timeRangeAbsolute
+type TimeRange struct {
+    Mode      TimeRangeMode
+    PresetIdx int       // meaningful when Mode == TimeRangeRelative
+    From, To  time.Time // meaningful when Mode == TimeRangeAbsolute; zero = open-ended
 }
 ```
-`bounds(now time.Time) (start, end time.Time)` and `label() string`
-methods. Both views hold a `tr timeRange` field (replacing a bare
-`presetIdx int`) and call `tr.bounds(time.Now())` for the actual query
-window, `tr.label()` for title-bar display.
+`Bounds(now time.Time) (start, end time.Time)` (both zero for any time),
+`Label() string` (`1h`, `2026-12-01 → 2026-12-01 16:00`, `from …`,
+`until …`, `any time`) and `QueryLabel()` (`last 1h` for a relative
+range, otherwise `Label()`) methods. `TimeRangeAny` is first so the zero
+`TimeRange` means any time; both Logs views always set a mode
+explicitly. Both views hold a `tr ui.TimeRange` field and call
+`tr.Bounds(time.Now())` for the actual query window, `tr.Label()` for
+title-bar display.
+
+Parsing and formatting live in `internal/ui/filter.go`:
+`ParseFilterDate(label, s, bound)` and `FormatFilterBound(t, bound)`,
+where `bound` (`BoundStart`/`BoundEnd`) decides what a bare date means.
 
 - CorrelationID extraction: `extractCorrelationID(message string) (string,
   bool)` — regex against the message text, case-insensitive on the
@@ -146,10 +166,9 @@ window, `tr.label()` for title-bar display.
   was intended (caught live: results came back ~2 hours off in a UTC+2
   zone). Fix: parse the date+time layout with
   `time.ParseInLocation(layout, s, time.Local)`, then convert to UTC for
-  storage. The bare date-only layout intentionally keeps its original
-  UTC-midnight interpretation — this asymmetry between the two absolute
-  formats is deliberate, not an oversight, because at day granularity a
-  local/UTC mismatch is far less visible than at minute granularity.
+  storage. The bare date-only layout used to be UTC midnight for both
+  bounds, which made `To = 2026-12-01` exclude December 1st (and shifted
+  the day east of UTC); it's now a whole local day, end-inclusive.
 - Tab-indicator styling can't use literal `[Relative]`/`[Absolute]` —
   square brackets are swallowed as `tview` color/region tags, a
   recurring gotcha throughout this codebase (see also the multi-select

@@ -41,6 +41,12 @@ Kotlin side, `@ModelAttribute`), which is why the shape is:
 - `filter.*` — nested, not flat: `filter.jmsType`, `filter.messageId`,
   `filter.fromDate`, `filter.toDate`, `filter.maxCount`,
   `filter.afterMessageId`.
+- `fromDate`/`toDate` (here and in the delete/move bodies below) are sent
+  as UTC RFC3339 **with milliseconds** (`2026-12-01T21:59:59.999Z`,
+  `toFilterDTO`). mq-proxy reads them with `Instant.parse` and selects
+  `JMSTimestamp >= from` / `<= to` (epoch millis), so both bounds are
+  inclusive; seconds-only RFC3339 would cut a whole-day upper bound
+  (spec/19) back to 23:59:59 and miss that last second.
 - **`filter.maxCount` is required and must be a positive integer** — a
   request without it, or with `maxCount <= 0`, is rejected with 400. This
   is the one endpoint where the cap is non-optional (see Gotchas).

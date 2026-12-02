@@ -25,31 +25,43 @@ is covered separately in spec/23.
   `Moving message from "<queue>" to "<target>"` — with the spinner; one
   request, so Esc only says it's stopping.
 
-Both `p` entry points first open the **JMS Type filter prompt** (a single
-bordered `tview.InputField`, title `Purge "<queue name>" — JMS Type
-(optional)`) — see "Optional JMS Type filter" below for its shared shape
-with move-all. Leaving it blank and pressing Enter purges every message.
-Entering a type narrows what's purged and changes the confirm dialog's
-wording accordingly.
+Both `p` entry points first open the **filter prompt** (title `Purge
+"<queue name>" — filter (optional)`) — a JMS Type and a time range; see
+"Optional filter" below for its shared shape with move-all. From the
+messages list it starts from the list's active filter (type and time
+range, spec/08); from the queue list it starts empty. Continuing with
+neither purges every message. A filter narrows what's purged and
+changes the wording below. The chosen filter is resolved once, when the
+prompt is continued: a relative range ("last 1h") becomes one fixed
+window, used in the question, the purge and the status line alike.
 
-Purge then shows a confirmation dialog (`" Confirm "` title, question
-`Purge "<queue name>"? All messages will be deleted.` — or, with a JMS
-Type entered, `Purge "<queue name>"? All <type> messages will be
-deleted.`) with **No** as the default focus (prevents accidental
-deletion) and **Yes** to proceed. **No**/Esc dismisses without changes.
+Purge then shows a confirmation dialog (`" Confirm "` title) with **No**
+as the default focus (prevents accidental deletion) and **Yes** to
+proceed. **No**/Esc dismisses without changes. The question names what's
+selected — the type, then the window in parentheses, labelled as the
+time range modal does (spec/19), in local time:
+
+- `Purge "orders"? All messages will be deleted.`
+- `Purge "orders"? All TypeB messages will be deleted.`
+- `Purge "orders"? All TypeB messages (2026-12-01 14:30 → 2026-12-01
+  15:30) will be deleted.`
+- `Purge "orders"? All messages (from 2026-12-01 14:30) will be
+  deleted.`
 
 On **Yes**, the purge runs in the background. On success the status bar
 shows how many messages were deleted — `Purged <n> message(s) from
-"<queue name>"`, or `Purged <n> <type> message(s) from "<queue name>"`
-with a JMS Type — and the view it was started from (queue list or
-messages list) reloads. A purge with a JMS Type may add a warning that
+"<queue name>"`, or with a filter e.g. `Purged <n> TypeB message(s)
+(2026-12-01 14:30 → 2026-12-01 15:30) from "<queue name>"` — and the
+view it was started from (queue list or messages list) reloads. A
+filtered purge (by type, time range or both) may add a warning that
 matching messages further back weren't reached (see "Broker limits on
 filtered purge/move-all" below). On error, the view shows the error
 instead.
 
 While it runs, the purge is a stoppable operation in the progress modal
-(spec/24): after 250 ms a spinner `Purging "<queue>"…` (`Purging <type>
-messages from "<queue>"…` with a type) blocks the keys. A request that's
+(spec/24): after 250 ms a spinner `Purging "<queue>"…` (with a filter,
+e.g. `Purging TypeB messages (from 2026-12-01 14:30) from "<queue>"…`)
+blocks the keys. A request that's
 been sent is never cut off: Esc changes the modal's last line to
 `Stopping after the current request…`, and a purge that runs in rounds
 (proxy backend, spec/11) stops before the next round. Its result line
@@ -85,30 +97,40 @@ the end.
 
 ### Move all messages (drain a queue)
 
-- `M` (capital) in the queues view first opens the JMS Type filter
-  prompt (title `Move All "<queue name>" — JMS Type (optional)`), then
-  the same move-picker overlay (with the same DLQ-priority ordering and
-  `/` search) for the selected queue, then moves either every message on
-  it (blank filter) or only the matching ones (a JMS Type entered) to
-  the chosen target in one call.
+- `M` (capital) — in the queues view for the selected queue, or in the
+  messages list for the open queue — first opens the filter prompt
+  (title `Move All "<queue name>" — filter (optional)`), then the same
+  move-picker overlay (with the same DLQ-priority ordering and `/`
+  search), then moves either every message on it (no filter) or only the
+  matching ones (a JMS Type, a time range, or both) to the chosen target.
+  As for purge, the messages list prefills the prompt from its active
+  filter, the queue list starts empty, and the filter is resolved once
+  when the prompt is continued. Both views go through the same code
+  (`moveAllFlow`, see Implementation notes).
 - No confirmation dialog beyond the target selection itself — picking a
   target *is* the confirmation, matching the single-message move's UX.
-  The JMS Type prompt ahead of it is not itself a confirmation either —
-  it's the filter-entry step, same role it plays for purge.
-- On success: reload the queues list, status bar shows the count of
-  messages moved (`Moved <n> message(s) from "<src>" to "<dst>"`) —
-  plus, with a JMS Type, the same possible warning as purge (see "Broker
-  limits on filtered purge/move-all" below). On error: status bar shows
-  the error, queue list unchanged.
+  The prompt ahead of it is not itself a confirmation either — it's the
+  filter-entry step, same role it plays for purge.
+- On success: the view it was started from reloads, and the status bar
+  shows the count moved — `Moved <n> message(s) from "<src>" to "<dst>"`,
+  or with a filter e.g. `Moved 3 TypeB message(s) (from 2026-12-01
+  19:16) from "<src>" to "<dst>"` — plus, when filtered, the same
+  possible warning as purge (see "Broker limits on filtered
+  purge/move-all" below). On error: status bar shows the error.
 - While it runs: a stoppable operation in the progress modal (spec/24),
-  titled `Moving all messages from "<src>" to "<dst>"` (`Moving <type>
-  messages …` with a type); Esc behaves exactly as for purge above,
-  including ` (cancelled)` and the empty-queue exception.
+  titled `Moving all messages from "<src>" to "<dst>"` (with a filter,
+  e.g. `Moving TypeB messages (… → …) from "<src>" to "<dst>"`); Esc
+  behaves exactly as for purge above, including ` (cancelled)` and the
+  empty-queue exception (which applies to unfiltered runs only).
+- On the proxy backend a moved message arrives on the target with a new
+  ID (spec/11) and a new timestamp (seen live); a time window selects by
+  the source queue's timestamps.
 
 ### Broker limits on filtered purge/move-all
 
 ActiveMQ only matches a consumer with a JMS selector — which is what a
-purge or move-all with a JMS Type uses on the proxy backend — against the
+filtered purge or move-all (by type, time range or both) uses on the proxy
+backend — against the
 messages it has paged into memory from the head of the queue (broker
 policy `maxPageSize`, default 200). Matching messages further back than
 that are never handed out: with 800 × TypeA followed by 800 × TypeB,
@@ -120,7 +142,8 @@ same kind of limit, and the same warning applies.) JMS offers no
 side-effect-free way around this (see Implementation notes), and Amazon
 MQ exposes no JMX, so the TUI makes the limit visible instead:
 
-- After a successful purge or move-all **with a JMS Type**, the TUI reads
+- After a successful **filtered** purge or move-all (type, time range or
+  both), the TUI reads
   the queue's pending count. If more than 200 messages remain
   (`filteredWindowWarnAt`, ActiveMQ's default `maxPageSize`), the result
   line gets the suffix `— <m> message(s) remain; matching messages
@@ -140,17 +163,22 @@ MQ exposes no JMX, so the TUI makes the limit visible instead:
   destination. Neither the TUI nor mq-proxy changes broker
   configuration.
 
-### Optional JMS Type filter (purge and move-all)
+### Optional filter (purge and move-all)
 
 Both `p` and `M` share one prompt type (`JMSTypePrompt`) for narrowing
 what they act on:
 
-- A single bordered `tview.InputField` (not a full `tview.Form` — one
-  field doesn't need one). Keys:
-  - `Enter` continues with **exactly what's typed** — blank means no
-    filter — **immediately, regardless of whether the automatic scan
-    below has finished**.
-  - `Tab` keeps the typed text in the field.
+- A small bordered `tview.Form`: **JMS Type**, **Time range (Enter)** and
+  Continue/Cancel buttons. The Time range row is the same read-only row
+  as the message filter's (spec/08): Enter opens the shared time range
+  modal (spec/19) with **any time** offered, and the modal closes back
+  onto the prompt. `Esc` anywhere in the prompt cancels.
+- JMS Type keys:
+  - `Enter` continues with **exactly what's typed** (trimmed; blank means
+    no type) and the Time range row's selection — **immediately,
+    regardless of whether the automatic scan below has finished**.
+  - `Tab` keeps the typed text in the field and moves on to the Time
+    range row.
   - Neither ever starts a scan or picks a suggestion on its own: a
     suggestion is only accepted after the user chooses it with the
     arrow keys (or clicks it). Then `Enter`/`Tab` put that type in the
@@ -195,14 +223,13 @@ what they act on:
   indication it was an interactive entry rather than a static
   message — read as "nothing is here," not as "select this to see
   available types."
-- When a JMS Type is entered, purge routes through
-  `DeleteMessages(ctx, queueName, queue.MessageFilter{JMSType: type})`
-  and move-all routes through `MoveMessages(ctx, sourceQueue,
-  targetQueue, queue.MessageFilter{JMSType: type})` — both already
-  existed on `queue.Backend`, implemented and tested on both backends
-  (`internal/queue/jolokia/filter.go`, `internal/queue/proxy/proxy.go`),
-  but had no UI entry point before this filter prompt. **A blank filter
-  keeps using `PurgeQueue`/`MoveAllMessages`** (the pre-existing, faster,
+- With a JMS Type, a time range or both, purge routes through
+  `DeleteMessages(ctx, queueName, filter)` and move-all through
+  `MoveMessages(ctx, sourceQueue, targetQueue, filter)`, with the
+  resolved `queue.MessageFilter` (type plus `FromDate`/`ToDate`) — both
+  implemented and tested on both backends (`internal/queue/jolokia/filter.go`,
+  `internal/queue/proxy/proxy.go`). **With neither, purge/move-all keep
+  using `PurgeQueue`/`MoveAllMessages`** (the pre-existing, faster,
   native-selector calls — see the gotcha below for why this distinction
   is deliberate, not an oversight).
 
@@ -346,11 +373,16 @@ every other queue operation (spec/07).
   purge/move/send wiring lives alongside `QueuesView`/`MessagesView`/
   `MessageDetailView` (spec/07, 08); Jolokia implementations in
   `internal/queue/jolokia/`.
-- `tui/internal/dialog/jmstypeprompt.go` — `JMSTypePrompt`, the JMS Type
-  filter prompt shared by purge and move-all.
+- `tui/internal/dialog/jmstypeprompt.go` — `JMSTypePrompt`, the filter
+  prompt shared by purge and move-all. Enter in its JMS Type field is
+  handled in the field's input capture, in front of the autocomplete's:
+  as a done func, `tview.Form` would move focus to its next item after
+  the prompt had closed, taking it from wherever `onClose` put it.
 - `tui/internal/view/purge.go` — `purgeFlow`, the purge action both
-  `QueuesView` and `MessagesView` call for `p`: JMS Type prompt →
-  confirm → backend call → status line. Each view passes its own
+  `QueuesView` and `MessagesView` call for `p`: filter prompt →
+  confirm → backend call → status line. `messagesPhrase` builds the
+  shared "TypeB messages (… → …)" wording, and "filtered" means
+  `narrowsMessages` (spec/08) — type, message ID or either date. Each view passes its own
   callbacks for closing the prompt (restore focus and shortcut hints),
   success (reload) and error (show it). A purge inside an open queue
   used to skip the prompt and always purge everything, while the queue
@@ -359,6 +391,10 @@ every other queue operation (spec/07).
   background goroutine so it's unit-tested directly; `filteredRemainderWarning`
   and `pendingCount` (also used by move-all and the message browser's
   title, spec/08) live there too.
+- `tui/internal/view/moveall.go` — `moveAllFlow`, the move-all action
+  both views call for `M`: filter prompt → move picker → stoppable
+  operation → status line, with the same per-view callbacks as
+  `purgeFlow`.
 - `purge`/`doMoveAll` are the small, directly unit-tested dispatch
   functions that branch between the native unfiltered calls and the
   filtered ones — separated out specifically so that branch is testable
@@ -400,18 +436,15 @@ every other queue operation (spec/07).
   backends. A candidate follow-up if filtered purge/move turns out to be
   common on large queues.
 - **`JMSTypePrompt`'s overlay must be tall enough to leave room for the
-  autocomplete drop-down below the field, or the drop-down draws on top
-  of the box's own bottom border — found live.** `tview.InputField.Draw`
-  positions the drop-down exactly one row below the field's own content
-  row, regardless of the box's declared height. `MessageFilter`'s
-  overlay (spec/08) never hits this because its box has three more form
-  fields and a button row below the JMS Type field, giving the drop-down
-  room "for free"; `JMSTypePrompt` is a single field with nothing else
-  in the box to borrow room from, so its overlay height
-  (`ui.Centered(a.jmsTypePrompt.Primitive(), 64, 12)` in `app.go`) is set
-  explicitly generous — 9 spare rows below the field — to comfortably
-  cover a typical suggestions list without the drop-down overlapping the
-  border.
+  autocomplete drop-down below the JMS Type field, or the drop-down
+  draws on top of the box's own bottom border — found live when the
+  prompt was a single field.** `tview.InputField.Draw` positions the
+  drop-down exactly one row below the field's own content row,
+  regardless of the box's declared height. The form needs 9 rows; its
+  overlay (`ui.Centered(a.jmsTypePrompt.Primitive(), 64, 14)` in
+  `app.go`) leaves 10 rows from the field to the border. `tview.Form`
+  draws the focused item last, so the drop-down covers the rows below
+  it.
 - **JMS Type autocomplete** (`tui/internal/dialog/jmstypeautocomplete.go`,
   shared with the message filter's JMS Type field, spec/08). Two tview
   v0.42 behaviors made the plain wiring lose what the user typed:
@@ -502,9 +535,8 @@ every other queue operation (spec/07).
   as typed.
 - Editing headers/properties on an *existing* message — this is
   compose-only; the message detail view (spec/08) remains read-only.
-- Filtering purge/move-all by anything other than JMS Type (From/To
-  date, Max Count) — mirrors `MessageFilter`'s own JMS-Type-only
-  autocomplete (spec/08), not a general bulk-filter builder.
+- Filtering purge/move-all by anything other than JMS Type and time
+  range (e.g. Max Count) — not a general bulk-filter builder.
 - A preview of how many messages a filter would affect before confirming.
 - The native-selector optimization for filtered Jolokia purge/move
   described above.
