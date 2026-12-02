@@ -376,7 +376,7 @@ func TestMessagesViewTitleUpdatesWithFilterAndSearch(t *testing.T) {
 		t.Errorf("title = %q, want %q", got, want)
 	}
 
-	mv.filter = queue.MessageFilter{JMSType: "order-created"}
+	mv.query = ui.MessageQuery{JMSType: "order-created"}
 	mv.updateTitle()
 	if got, want := mv.table.GetTitle(), " Messages — orders (filter: type=order-created max=500) "; got != want {
 		t.Errorf("title with filter = %q, want %q", got, want)
@@ -387,7 +387,7 @@ func TestMessagesViewTitleUpdatesWithFilterAndSearch(t *testing.T) {
 		t.Errorf("title with filter and search = %q, want %q", got, want)
 	}
 
-	mv.filter = queue.MessageFilter{JMSType: "order-created", MaxCount: 25}
+	mv.query = ui.MessageQuery{JMSType: "order-created", MaxCount: 25}
 	mv.updateTitle()
 	if got, want := mv.table.GetTitle(), " Messages — orders (filter: type=order-created max=25) [search: foo] "; got != want {
 		t.Errorf("title with explicit max count = %q, want %q", got, want)
@@ -453,15 +453,15 @@ func TestMessagesViewApplyLoadSetsTheTitleNote(t *testing.T) {
 		t.Errorf("title = %q, want %q", got, want)
 	}
 
-	mv.filter = queue.MessageFilter{JMSType: "TypeB"}
+	mv.query = ui.MessageQuery{JMSType: "TypeB"}
 	mv.applyQuickSearch("foo")
-	mv.applyLoad("orders", withDefaultMaxCount(mv.filter), nil, true, -1, nil)
+	mv.applyLoad("orders", withDefaultMaxCount(mv.query.Resolve(time.Now())), nil, true, -1, nil)
 	want := " Messages — orders (filter: type=TypeB max=500) (first 0 browsed, more on queue) [search: foo] "
 	if got := mv.table.GetTitle(); got != want {
 		t.Errorf("filtered title = %q, want %q", got, want)
 	}
 
-	mv.applyLoad("orders", withDefaultMaxCount(mv.filter), nil, false, -1, nil)
+	mv.applyLoad("orders", withDefaultMaxCount(mv.query.Resolve(time.Now())), nil, false, -1, nil)
 	if got, want := mv.table.GetTitle(), " Messages — orders (filter: type=TypeB max=500) [search: foo] "; got != want {
 		t.Errorf("complete browse title = %q, want %q (no note)", got, want)
 	}
@@ -1114,21 +1114,78 @@ func TestMessagesViewRunBulkMove(t *testing.T) {
 	}
 }
 
-// TestDescribeMessageFilterDates: the title shows the window in local
-// time, as the From/To fields do — a bare date for whole days, minutes
-// otherwise. It used to format the stored UTC instant date-only, which
-// showed the previous day east of UTC and dropped the time of day.
-func TestDescribeMessageFilterDates(t *testing.T) {
+// TestDescribeMessageQueryRange: the title shows the time range as the
+// modal labels it — local time, a bare date for whole days, minutes
+// otherwise — and a relative one as "last …". It used to format the
+// stored UTC instant date-only, which showed the previous day east of UTC
+// and dropped the time of day.
+func TestDescribeMessageQueryRange(t *testing.T) {
 	zone := time.FixedZone("UTC+2", 2*60*60)
 	orig := time.Local
 	time.Local = zone
 	t.Cleanup(func() { time.Local = orig })
 
-	f := queue.MessageFilter{
-		FromDate: time.Date(2026, 12, 1, 0, 0, 0, 0, zone).UTC(),
-		ToDate:   time.Date(2026, 12, 2, 16, 0, 0, 0, zone).UTC(),
+	tests := []struct {
+		name string
+		q    ui.MessageQuery
+		want string
+	}{
+		{"any time shows no range", ui.MessageQuery{}, "max=500"},
+		{"relative", ui.MessageQuery{JMSType: "order-created", Range: ui.TimeRange{Mode: ui.TimeRangeRelative, PresetIdx: 1}, MaxCount: 100}, "type=order-created last 1h max=100"},
+		{"absolute in local time", ui.MessageQuery{Range: ui.TimeRange{
+			Mode: ui.TimeRangeAbsolute,
+			From: time.Date(2026, 12, 1, 0, 0, 0, 0, zone).UTC(),
+			To:   time.Date(2026, 12, 2, 16, 0, 0, 0, zone).UTC(),
+		}}, "2026-12-01 → 2026-12-02 16:00 max=500"},
+		{"open-ended", ui.MessageQuery{Range: ui.TimeRange{
+			Mode: ui.TimeRangeAbsolute,
+			From: time.Date(2026, 12, 1, 15, 30, 0, 0, zone),
+		}}, "from 2026-12-01 15:30 max=500"},
 	}
-	if got, want := describeMessageFilter(f), "from=2026-12-01 to=2026-12-02 16:00"; got != want {
-		t.Errorf("describeMessageFilter() = %q, want %q", got, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := describeMessageQuery(tt.q); got != tt.want {
+				t.Errorf("describeMessageQuery() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestMessagesViewLoadResolvesRelativeRange: every Load resolves a
+// relative range against the current time, so "last 15m" moves with each
+// refresh instead of staying where it was when applied.
+func TestMessagesViewLoadResolvesRelativeRange(t *testing.T) {
+	var mu sync.Mutex
+	var got []queue.MessageFilter
+	backend := &fakeQueueBackend{browseFn: func(_ context.Context, _ string, f queue.MessageFilter) ([]queue.Message, bool, error) {
+		mu.Lock()
+		got = append(got, f)
+		mu.Unlock()
+		return nil, false, nil
+	}}
+	host, mv := newTestMessagesViewWithDrawSignal(t, backend)
+	mv.queueName = "orders"
+	mv.query = ui.MessageQuery{Range: ui.TimeRange{Mode: ui.TimeRangeRelative, PresetIdx: 0}} // 15m
+
+	var before, after [2]time.Time
+	for i := range 2 {
+		before[i] = time.Now()
+		mv.Load()
+		<-host.drawn
+		after[i] = time.Now()
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 2 {
+		t.Fatalf("browsed %d times, want 2", len(got))
+	}
+	for i, f := range got {
+		if f.ToDate.Before(before[i]) || f.ToDate.After(after[i]) {
+			t.Errorf("load %d: To = %v, want the time of that load (%v … %v)", i, f.ToDate, before[i], after[i])
+		}
+		if d := f.ToDate.Sub(f.FromDate); d != 15*time.Minute {
+			t.Errorf("load %d: window = %v, want 15m", i, d)
+		}
 	}
 }

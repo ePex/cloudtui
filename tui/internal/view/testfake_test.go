@@ -223,11 +223,11 @@ func (o *fakeOperation) Finish() {
 	o.mu.Unlock()
 	o.cancel()
 }
-func (f *fakeViewHost) MessagesFilter() queue.MessageFilter        { return queue.MessageFilter{} }
-func (f *fakeViewHost) ApplyMessagesFilter(fl queue.MessageFilter) {}
-func (f *fakeViewHost) FocusMessages()                             {}
-func (f *fakeViewHost) LoadedJMSTypes() []string                   { return f.loadedJMSTypes }
-func (f *fakeViewHost) MessagesQueueName() string                  { return f.messagesQueueName }
+func (f *fakeViewHost) MessagesQuery() ui.MessageQuery     { return ui.MessageQuery{} }
+func (f *fakeViewHost) ApplyMessagesQuery(ui.MessageQuery) {}
+func (f *fakeViewHost) FocusMessages()                     {}
+func (f *fakeViewHost) LoadedJMSTypes() []string           { return f.loadedJMSTypes }
+func (f *fakeViewHost) MessagesQueueName() string          { return f.messagesQueueName }
 func (f *fakeViewHost) ScanJMSTypes(ctx context.Context, queueName string, maxCount int) (ui.JMSTypeScan, error) {
 	if f.scanJMSTypesFn == nil {
 		return ui.JMSTypeScan{}, nil

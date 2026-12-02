@@ -22,7 +22,7 @@ Every task leaves `task build:tui` and `task test:tui` green, with
    blank fields when `allowAny`. Logs views updated to the new
    signature, behavior unchanged. Tests: entry present/absent,
    validation, focus callback.
-5. [ ] **Messages view on `MessageQuery`.** View state, `Host`
+5. [x] **Messages view on `MessageQuery`.** View state, `Host`
    `MessagesFilter`/`ApplyMessagesFilter`, `load` resolving on every
    load/refresh, title summary (`last 1h`, ranges). Update `ui.Host`
    test doubles. Tests: resolve on reload, title text.

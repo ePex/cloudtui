@@ -103,7 +103,7 @@ func (tm *TimeRangeModal) Show(current ui.TimeRange, allowAny bool, onApply func
 	tm.fillRelativeList()
 
 	// Prefill both tabs unconditionally (mirrors MessageFilter.Show
-	// filling all fields from mv.filter every time): current.PresetIdx/
+	// filling all fields from mv.query every time): current.PresetIdx/
 	// From/To are zero-valued for whichever mode isn't active, which
 	// harmlessly clears the other tab's stale state from a previous
 	// view/session instead of leaving it stuck on whatever was there last.

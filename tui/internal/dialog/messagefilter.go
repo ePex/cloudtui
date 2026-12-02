@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 
 	"github.com/ePex/cloudtui/tui/internal/config"
-	"github.com/ePex/cloudtui/tui/internal/queue"
 	"github.com/ePex/cloudtui/tui/internal/ui"
 )
 
@@ -158,7 +158,9 @@ func (mf *MessageFilter) Show() {
 	mf.scanning = false
 	mf.ac.reset()
 
-	f := mf.host.MessagesFilter()
+	// Until the form has a time range row of its own, a relative range
+	// prefills as the window it covers right now.
+	f := mf.host.MessagesQuery().Resolve(time.Now())
 	ui.SetInputFieldText(mf.jmsTypeItem, f.JMSType)
 	// SetText doesn't itself refresh an active SetAutocompleteFunc
 	// drop-down (only a live keystroke does) — without this, the field
@@ -223,7 +225,11 @@ func (mf *MessageFilter) apply() {
 		return
 	}
 
-	mf.host.ApplyMessagesFilter(filter)
+	q := ui.MessageQuery{JMSType: filter.JMSType, MaxCount: filter.MaxCount}
+	if !filter.FromDate.IsZero() || !filter.ToDate.IsZero() {
+		q.Range = ui.TimeRange{Mode: ui.TimeRangeAbsolute, From: filter.FromDate, To: filter.ToDate}
+	}
+	mf.host.ApplyMessagesQuery(q)
 	mf.close()
 }
 
@@ -233,6 +239,6 @@ func (mf *MessageFilter) clear() {
 	for i := 0; i < 4; i++ {
 		mf.form.GetFormItem(i).(*tview.InputField).SetText("")
 	}
-	mf.host.ApplyMessagesFilter(queue.MessageFilter{})
+	mf.host.ApplyMessagesQuery(ui.MessageQuery{})
 	mf.close()
 }

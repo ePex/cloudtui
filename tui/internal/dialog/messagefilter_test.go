@@ -9,7 +9,6 @@ import (
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 
-	"github.com/ePex/cloudtui/tui/internal/queue"
 	"github.com/ePex/cloudtui/tui/internal/ui"
 )
 
@@ -239,8 +238,8 @@ func TestApplyWhileScanningUsesTheTypedText(t *testing.T) {
 
 	mf.apply()
 
-	if host.appliedFilter == nil || host.appliedFilter.JMSType != "TypeB" {
-		t.Errorf("applied filter = %+v, want JMSType TypeB", host.appliedFilter)
+	if host.appliedQuery == nil || host.appliedQuery.JMSType != "TypeB" {
+		t.Errorf("applied query = %+v, want JMSType TypeB", host.appliedQuery)
 	}
 }
 
@@ -338,18 +337,20 @@ func TestMessageFilterArrowChoiceOfScanEntryRunsTheScan(t *testing.T) {
 func TestMessageFilterKeepsTimeOfDayOnReopen(t *testing.T) {
 	useTestZone(t)
 	mf, host := newTestMessageFilter(t)
-	host.messagesFilter = queue.MessageFilter{
-		FromDate: time.Date(2026, 12, 1, 15, 30, 0, 0, testZone),
-		ToDate:   time.Date(2026, 12, 1, 16, 0, 0, 0, testZone),
+	want := ui.TimeRange{
+		Mode: ui.TimeRangeAbsolute,
+		From: time.Date(2026, 12, 1, 15, 30, 0, 0, testZone),
+		To:   time.Date(2026, 12, 1, 16, 0, 0, 0, testZone),
 	}
+	host.messagesQuery = ui.MessageQuery{Range: want}
 
 	mf.Show()
 	mf.apply()
 
-	if host.appliedFilter == nil {
+	if host.appliedQuery == nil {
 		t.Fatal("apply() didn't apply a filter")
 	}
-	if got := *host.appliedFilter; !got.FromDate.Equal(host.messagesFilter.FromDate) || !got.ToDate.Equal(host.messagesFilter.ToDate) {
-		t.Errorf("re-applied window = %v → %v, want unchanged %v → %v", got.FromDate, got.ToDate, host.messagesFilter.FromDate, host.messagesFilter.ToDate)
+	if got := host.appliedQuery.Range; got.Mode != want.Mode || !got.From.Equal(want.From) || !got.To.Equal(want.To) {
+		t.Errorf("re-applied range = %+v, want unchanged %+v", got, want)
 	}
 }

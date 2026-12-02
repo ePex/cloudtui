@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -47,12 +48,12 @@ type MessagesView struct {
 	movePicker    *dialog.MovePicker
 	purge         purgeFlow
 	queueName     string
-	allMsgs       []queue.Message     // full set from the last load, pre-quick-search
-	quickSearch   string              // active quick-search text (client-side)
-	filter        queue.MessageFilter // active server-side filter
-	browseNote    string              // last load's "showing n of m"-style title note (browseNote)
-	loadHasMore   bool                // last load: the backend reported more (for the export's note)
-	loadPending   int64               // last load: the queue's pending count, -1 if unknown
+	allMsgs       []queue.Message // full set from the last load, pre-quick-search
+	quickSearch   string          // active quick-search text (client-side)
+	query         ui.MessageQuery // active server-side filter; resolved on every Load
+	browseNote    string          // last load's "showing n of m"-style title note (browseNote)
+	loadHasMore   bool            // last load: the backend reported more (for the export's note)
+	loadPending   int64           // last load: the queue's pending count, -1 if unknown
 	export        exportFlow
 	msgs          []queue.Message // sorted, quick-search-filtered snapshot, index 0 = row 1
 	marked        map[string]bool // message IDs currently marked
@@ -85,8 +86,8 @@ func (mv *MessagesView) FilterInputs() []tview.Primitive {
 // QueueName returns the queue this view is currently showing messages for.
 func (mv *MessagesView) QueueName() string { return mv.queueName }
 
-// Filter returns the active server-side filter.
-func (mv *MessagesView) Filter() queue.MessageFilter { return mv.filter }
+// Query returns the active server-side filter.
+func (mv *MessagesView) Query() ui.MessageQuery { return mv.query }
 
 // AllMessages returns the full set from the last load, pre-quick-search
 // (see allMsgs's own doc comment) — used by the message filter overlay's
@@ -94,10 +95,10 @@ func (mv *MessagesView) Filter() queue.MessageFilter { return mv.filter }
 // fetch.
 func (mv *MessagesView) AllMessages() []queue.Message { return mv.allMsgs }
 
-// ApplyFilter sets f as the active server-side filter, updates the title,
+// ApplyQuery sets q as the active server-side filter, updates the title,
 // and reloads.
-func (mv *MessagesView) ApplyFilter(f queue.MessageFilter) {
-	mv.filter = f
+func (mv *MessagesView) ApplyQuery(q ui.MessageQuery) {
+	mv.query = q
 	mv.updateTitle()
 	mv.Load()
 }
@@ -109,7 +110,7 @@ func (mv *MessagesView) ApplyFilter(f queue.MessageFilter) {
 // asking.
 func (mv *MessagesView) Open(queueName string) {
 	if mv.queueName != queueName {
-		mv.filter = queue.MessageFilter{}
+		mv.query = ui.MessageQuery{}
 		mv.quickSearch = ""
 		mv.searchInput.SetText("")
 	}
@@ -349,7 +350,7 @@ const defaultBrowseMaxCount = 500
 
 // withDefaultMaxCount returns f unchanged if it already has a positive
 // MaxCount, otherwise a copy with MaxCount set to defaultBrowseMaxCount.
-// mv.filter itself is never mutated by this — see load/updateTitle.
+// mv.query itself is never mutated by this — see Load.
 func withDefaultMaxCount(f queue.MessageFilter) queue.MessageFilter {
 	if f.MaxCount <= 0 {
 		f.MaxCount = defaultBrowseMaxCount
@@ -357,14 +358,16 @@ func withDefaultMaxCount(f queue.MessageFilter) queue.MessageFilter {
 	return f
 }
 
-// Load browses the queue in the background. An unfiltered browse also
+// Load browses the queue in the background, with mv.query resolved
+// against the current time — so a relative range ("last 1h") moves with
+// every load and refresh. An unfiltered browse also
 // fetches the queue's pending count, concurrently, so the title can say
 // when the browser shows only part of the queue (browseNote). It runs as
 // an abortable operation in the progress modal: Esc cancels the requests
 // and leaves loadCancelledStatus in the table.
 func (mv *MessagesView) Load() {
 	queueName := mv.queueName
-	filter := withDefaultMaxCount(mv.filter)
+	filter := withDefaultMaxCount(mv.query.Resolve(time.Now()))
 	mv.browseNote = "" // the previous load's; a different queue or filter makes it wrong
 	mv.loadHasMore, mv.loadPending = false, -1
 	mv.updateTitle()
@@ -471,7 +474,7 @@ func (mv *MessagesView) applyQuickSearch(s string) {
 // brackets are swallowed as color tags).
 func (mv *MessagesView) updateTitle() {
 	title := fmt.Sprintf(" Messages — %s ", mv.queueName)
-	if desc := describeMessageFilter(withDefaultMaxCount(mv.filter)); desc != "" {
+	if desc := describeMessageQuery(mv.query); desc != "" {
 		title = fmt.Sprintf(" Messages — %s (filter: %s) ", mv.queueName, desc)
 	}
 	if mv.browseNote != "" {
@@ -483,23 +486,26 @@ func (mv *MessagesView) updateTitle() {
 	mv.table.SetTitle(title)
 }
 
-// describeMessageFilter renders f as a short human-readable summary for the
-// table title, e.g. "type=order-created max=100" — empty for a zero-value
-// filter (nothing active).
-func describeMessageFilter(f queue.MessageFilter) string {
+// describeMessageQuery renders q as a short human-readable summary for the
+// table title, e.g. "type=order-created last 1h max=100". The time range
+// reads as its label (local time), a relative one prefixed "last"; the max
+// is the one Load browses with, defaultBrowseMaxCount when q sets none.
+func describeMessageQuery(q ui.MessageQuery) string {
 	var parts []string
-	if f.JMSType != "" {
-		parts = append(parts, "type="+f.JMSType)
+	if q.JMSType != "" {
+		parts = append(parts, "type="+q.JMSType)
 	}
-	if !f.FromDate.IsZero() {
-		parts = append(parts, "from="+ui.FormatFilterBound(f.FromDate, ui.BoundStart))
+	switch q.Range.Mode {
+	case ui.TimeRangeRelative:
+		parts = append(parts, "last "+q.Range.Label())
+	case ui.TimeRangeAbsolute:
+		parts = append(parts, q.Range.Label())
 	}
-	if !f.ToDate.IsZero() {
-		parts = append(parts, "to="+ui.FormatFilterBound(f.ToDate, ui.BoundEnd))
+	maxCount := q.MaxCount
+	if maxCount <= 0 {
+		maxCount = defaultBrowseMaxCount
 	}
-	if f.MaxCount > 0 {
-		parts = append(parts, fmt.Sprintf("max=%d", f.MaxCount))
-	}
+	parts = append(parts, fmt.Sprintf("max=%d", maxCount))
 	return strings.Join(parts, " ")
 }
 
