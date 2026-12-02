@@ -60,7 +60,7 @@ broker stops browsing at its browse limit (`maxBrowsePageSize`, default
 400) whatever `max=` asks for, so without this a 1,600-message queue
 would silently show 400:
 
-- **Unfiltered** (no JMS type, message ID or date filter — `max=` alone
+- **Unfiltered** (no JMS type, message ID or time range — `max=` alone
   doesn't count): `Load` fetches the queue's pending count via `List`
   concurrently with the browse, and the title gets `(showing <n> of
   <pending>)` whenever fewer messages are shown than are pending, e.g.
@@ -150,11 +150,13 @@ reloads and are reflected in the table title):
   *currently loaded* rows (matches JMS type and/or preview text). No
   network round trip; narrows what's already on screen. Same mechanic as
   the queue list's `/` filter (spec/07).
-- **Filter form** (`f`) — a `tview.Form` overlay (JMS Type / From / To / Max
-  Count fields, Apply/Clear/Cancel) that builds a `queue.MessageFilter` and
+- **Filter form** (`f`) — a `tview.Form` overlay (JMS Type / Time range /
+  Max Count, Apply/Clear/Cancel) that builds a `ui.MessageQuery` and
   re-fetches via `BrowseMessages` — the actual server-side-pushed-down
   filter. This is the one that bounds how much is fetched for large
-  backlogs.
+  backlogs. The query is turned into a `queue.MessageFilter` on every
+  load and refresh (`MessageQuery.Resolve(time.Now())`), so a relative
+  range moves with each `r`.
 
   The **JMS Type** field has two-tier autocomplete (colored by
   `ui.AutocompleteStyles`, same accent-tinted panel as the `:` command
@@ -191,6 +193,26 @@ reloads and are reflected in the table title):
   shows what `Enter` takes. The scan entry's text never goes into the
   field, so Apply works while a scan is still running.
 
+  The **Time range** row (label `Time range (Enter)`) shows the current
+  range — `any time` (the default), `last 1h`, `2026-12-01 15:30 →
+  2026-12-01 16:00`, `from 2026-12-01 15:30`, `until …` — and is
+  read-only: typing does nothing, Tab/Backtab move on. **Enter** opens
+  the shared time range modal (spec/19) with an extra first Relative
+  entry, **any time** (no time filter); on its Absolute tab either field
+  may be blank for an open-ended window, but not both (`Enter a From or
+  Until date, or pick "any time" on the Relative tab`). Typed dates follow
+  spec/19: `YYYY-MM-DD HH:MM` local time, a bare `YYYY-MM-DD` the whole
+  local day (From at its start, Until at its end, inclusive), or RFC3339.
+  The modal closes back onto the form; the picked range only takes effect
+  with **Apply** (Cancel/Esc drops it), **Clear** resets it to any time,
+  and reopening the form shows the active range, so re-applying
+  unchanged keeps the window exactly.
+
+  The table title shows the active filter the same way, e.g. ` Messages —
+  orders (filter: type=order-created last 1h max=100) ` or `(filter:
+  2026-12-01 → 2026-12-01 max=500)`, in local time like the table's
+  timestamps.
+
   The form **always opens with focus on the JMS Type field**: `Show()`
   calls `form.SetFocus(0)`, because `tview.Form` remembers its focused
   item across `Show` calls — without it the filter reopened wherever it
@@ -218,11 +240,27 @@ type Message struct {
 type MessageFilter struct {
     JMSType   string
     MessageID string // no UI for this today — see below
-    FromDate  time.Time
-    ToDate    time.Time
+    FromDate  time.Time // zero = unbounded; inclusive
+    ToDate    time.Time // zero = unbounded; inclusive
     MaxCount  int
 }
 
+// ui package — what the filter form (and the purge/move-all prompt,
+// spec/09) selects. Unlike queue.MessageFilter it can hold a relative
+// range; Resolve turns it into the absolute filter right before a
+// backend call. The zero value matches everything.
+type MessageQuery struct {
+    JMSType  string
+    Range    TimeRange // spec/19; zero = TimeRangeAny
+    MaxCount int
+}
+func (q MessageQuery) Resolve(now time.Time) queue.MessageFilter
+```
+
+`Host.MessagesQuery()`/`Host.ApplyMessagesQuery(q)` read and set the
+messages view's active query (spec/03).
+
+```go
 // Backend interface. The bool (called hasMore in the code) means
 // "incomplete": more matching messages exist beyond the returned ones, or
 // may exist beyond the part of the queue the broker let the backend
@@ -323,6 +361,14 @@ Backend-specific filter behavior:
   the next reload/toggle — the same accepted trade-off a fixed width
   already had, just tracking the real column far more often now instead
   of never.
+- `tui/internal/dialog/timerangefield.go` — `timeRangeField`, the
+  read-only Time range row shared by the filter form and the
+  purge/move-all prompt (spec/09). It handles Enter in its input capture,
+  not a done func: `tview.Form` moves focus to its next item right after
+  a done func, which would take focus from the modal just opened
+  (tui/CLAUDE.md). The modal's `onClose` hands focus back to the form.
+- `tui/internal/ui/messagequery.go` — `MessageQuery`; `describeMessageQuery`
+  in `messages.go` renders the title text.
 - `tui/internal/dialog/messagefilter.go` — `MessageFilter`, including the
   JMS Type autocomplete wiring described above. `Host.LoadedJMSTypes`/
   `Host.ScanJMSTypes` (implemented in `internal/app/host.go`, backed by

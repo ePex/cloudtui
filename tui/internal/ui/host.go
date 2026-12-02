@@ -45,8 +45,8 @@ type Host interface {
 	ReloadAfterSend(queueName string)
 
 	// Messages view interaction
-	MessagesFilter() queue.MessageFilter
-	ApplyMessagesFilter(f queue.MessageFilter)
+	MessagesQuery() MessageQuery
+	ApplyMessagesQuery(q MessageQuery)
 	FocusMessages()
 
 	// JMS Type suggestions for the message filter overlay's "JMS Type"

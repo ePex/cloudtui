@@ -13,7 +13,8 @@ A terminal UI for managing cloud resources.
   Type and time range, and open a message to see its headers,
   properties and (pretty-printed) body. `c` copies it to the clipboard.
 - **Actions:**
-  - purge a queue, optionally only one JMS Type
+  - purge a queue, or move all its messages, optionally only one JMS
+    Type and/or a time range (e.g. the last hour)
   - delete or move messages one at a time, marked, or all at once
   - send new messages with JMS Type, correlation and group IDs, and
     custom headers

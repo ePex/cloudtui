@@ -14,7 +14,7 @@ import (
 func newTestJMSTypePrompt(t *testing.T) (*JMSTypePrompt, *testHost) {
 	t.Helper()
 	host := newTestHost()
-	return NewJMSTypePrompt(host), host
+	return NewJMSTypePrompt(host, NewTimeRangeModal(host)), host
 }
 
 // blockForever is a scanJMSTypesFn that never returns — used whenever a
@@ -39,7 +39,7 @@ func TestJMSTypePromptShowRefreshesStaleAutocomplete(t *testing.T) {
 	jp.scanned = []string{"OrderCreated"} // simulate a completed scan from a prior Show()... but Show() resets it
 	host.scanJMSTypesFn = blockForever    // freeze state at what Show() sets synchronously
 
-	jp.Show("Purge", "orders", nil, nil)
+	jp.Show("Purge", "orders", ui.MessageQuery{}, nil, nil)
 	jp.field.Focus(func(tview.Primitive) {})
 
 	rendered := renderedScreenText(t, jp.field, 60, 6)
@@ -158,7 +158,7 @@ func TestJMSTypePromptShowStartsAutomaticScan(t *testing.T) {
 		return ui.JMSTypeScan{Types: []string{"OrderCreated"}}, nil
 	}
 
-	jp.Show("Purge", "orders", nil, nil)
+	jp.Show("Purge", "orders", ui.MessageQuery{}, nil, nil)
 	<-done
 
 	if gotQueue != "orders" {
@@ -236,7 +236,7 @@ func TestJMSTypePromptShowResetsState(t *testing.T) {
 	jp.scanned = []string{"Stale"}
 	host.scanJMSTypesFn = blockForever
 
-	jp.Show("Purge", "orders", nil, nil)
+	jp.Show("Purge", "orders", ui.MessageQuery{}, nil, nil)
 
 	if jp.scanned != nil {
 		t.Errorf("scanned after Show() = %v, want nil", jp.scanned)
@@ -258,7 +258,7 @@ func TestJMSTypePromptContinueNowProceedsWhileAutoScanInFlight(t *testing.T) {
 	jp.scanning = true // simulating the automatic scan still in flight; field never touched
 	var got string
 	called := false
-	jp.onContinue = func(jmsType string) { called, got = true, jmsType }
+	jp.onContinue = func(q ui.MessageQuery) { called, got = true, q.JMSType }
 
 	jp.continueNow()
 
@@ -272,7 +272,7 @@ func TestJMSTypePromptContinueNowCallsOnContinueWithFieldText(t *testing.T) {
 	jp.field.SetText("OrderCreated")
 	var got string
 	called := false
-	jp.onContinue = func(jmsType string) { called, got = true, jmsType }
+	jp.onContinue = func(q ui.MessageQuery) { called, got = true, q.JMSType }
 
 	jp.continueNow()
 
@@ -288,7 +288,7 @@ func TestJMSTypePromptContinueNowEmptyFieldMeansNoFilter(t *testing.T) {
 	jp, _ := newTestJMSTypePrompt(t)
 	var got string
 	called := false
-	jp.onContinue = func(jmsType string) { called, got = true, jmsType }
+	jp.onContinue = func(q ui.MessageQuery) { called, got = true, q.JMSType }
 
 	jp.continueNow()
 
@@ -321,7 +321,7 @@ func openSettledPrompt(t *testing.T) (jp *JMSTypePrompt, host *testHost, continu
 	jp, host = newTestJMSTypePrompt(t)
 	host.scanJMSTypesFn = blockForever
 	var got *string
-	jp.Show("Purge", "orders", func(s string) { got = &s }, func() {})
+	jp.Show("Purge", "orders", ui.MessageQuery{}, func(q ui.MessageQuery) { got = &q.JMSType }, func() {})
 	jp.handleScanResult(ui.JMSTypeScan{Types: []string{"TypeA"}}, nil)
 	return jp, host, &got
 }
@@ -395,7 +395,7 @@ func TestJMSTypePromptArrowChoiceOfScanEntryRunsTheWiderScan(t *testing.T) {
 func TestJMSTypePromptTextTypedDuringAutomaticScanSurvives(t *testing.T) {
 	jp, host := newTestJMSTypePrompt(t)
 	host.scanJMSTypesFn = blockForever
-	jp.Show("Purge", "orders", nil, nil)
+	jp.Show("Purge", "orders", ui.MessageQuery{}, nil, nil)
 
 	press(jp.field, "TypeB")
 	jp.handleScanResult(ui.JMSTypeScan{Types: []string{"TypeA"}}, nil)
@@ -405,5 +405,110 @@ func TestJMSTypePromptTextTypedDuringAutomaticScanSurvives(t *testing.T) {
 	}
 	if got := jp.jmsTypeSuggestions("Type"); len(got) != 2 || got[0] != "TypeA" {
 		t.Errorf("suggestions for Type = %v, want TypeA from the scan, then the scan entry", got)
+	}
+}
+
+// focusForm gives the prompt's form real focus (its first item), as the
+// app's SetFocus would; the test host only records the call.
+func focusForm(jp *JMSTypePrompt) {
+	var focus func(tview.Primitive)
+	focus = func(p tview.Primitive) { p.Focus(focus) }
+	jp.form.Focus(focus)
+}
+
+// TestJMSTypePromptPrefillAndContinue: Show prefills the type and the
+// time range; continuing hands both back, the type trimmed and without
+// the initial query's MaxCount (purge/move-all take none).
+func TestJMSTypePromptPrefillAndContinue(t *testing.T) {
+	jp, host := newTestJMSTypePrompt(t)
+	host.scanJMSTypesFn = blockForever
+	var got *ui.MessageQuery
+	initial := ui.MessageQuery{JMSType: "TypeA", Range: ui.TimeRange{Mode: ui.TimeRangeRelative, PresetIdx: 1}, MaxCount: 25}
+
+	jp.Show("Purge", "orders", initial, func(q ui.MessageQuery) { got = &q }, func() {})
+
+	if text := jp.field.GetText(); text != "TypeA" {
+		t.Errorf("JMS Type = %q, want the prefilled TypeA", text)
+	}
+	if text := jp.timeRange.field.GetText(); text != "last 1h" {
+		t.Errorf("Time range row = %q, want %q", text, "last 1h")
+	}
+	if title := jp.form.GetTitle(); !strings.Contains(title, `Purge "orders"`) {
+		t.Errorf("title = %q, want it to name the action and queue", title)
+	}
+
+	jp.field.SetText(" TypeB ")
+	jp.continueNow()
+
+	want := ui.MessageQuery{JMSType: "TypeB", Range: initial.Range}
+	if got == nil || *got != want {
+		t.Errorf("onContinue got %+v, want %+v", got, want)
+	}
+}
+
+// TestJMSTypePromptEnterKeepsFocusWhereOnCloseLeftIt is a regression test
+// for the form's own Enter handling: had Enter reached the field's done
+// func, tview.Form would then move focus to its next item, taking it from
+// wherever onClose had just put it.
+func TestJMSTypePromptEnterKeepsFocusWhereOnCloseLeftIt(t *testing.T) {
+	jp, host := newTestJMSTypePrompt(t)
+	host.scanJMSTypesFn = blockForever
+	continued := 0
+	jp.Show("Purge", "orders", ui.MessageQuery{}, func(ui.MessageQuery) { continued++ }, func() {})
+	focusForm(jp)
+
+	var stolen tview.Primitive
+	jp.form.InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), func(p tview.Primitive) { stolen = p })
+
+	if continued != 1 || jp.visible {
+		t.Errorf("continued %d times, visible = %v; want once, closed", continued, jp.visible)
+	}
+	if stolen != nil {
+		t.Errorf("Enter moved focus to %v after continuing", stolen)
+	}
+}
+
+func TestJMSTypePromptEscCloses(t *testing.T) {
+	jp, host := newTestJMSTypePrompt(t)
+	host.scanJMSTypesFn = blockForever
+	continued, closed := false, false
+	jp.Show("Purge", "orders", ui.MessageQuery{}, func(ui.MessageQuery) { continued = true }, func() { closed = true })
+	focusForm(jp)
+
+	jp.form.InputHandler()(tcell.NewEventKey(tcell.KeyEscape, 0, tcell.ModNone), func(tview.Primitive) {})
+
+	if !closed || continued || jp.visible {
+		t.Errorf("closed = %v, continued = %v, visible = %v; want closed without continuing", closed, continued, jp.visible)
+	}
+}
+
+// TestJMSTypePromptTimeRange: the row opens the modal with "any time"
+// offered; the picked range shows in the row, focus comes back to the
+// prompt, and continuing hands it on.
+func TestJMSTypePromptTimeRange(t *testing.T) {
+	jp, host := newTestJMSTypePrompt(t)
+	host.scanJMSTypesFn = blockForever
+	var got ui.MessageQuery
+	jp.Show("Move All", "orders", ui.MessageQuery{}, func(q ui.MessageQuery) { got = q }, func() {})
+	if text := jp.timeRange.field.GetText(); text != "any time" {
+		t.Errorf("Time range row = %q, want %q", text, "any time")
+	}
+
+	jp.timeRange.field.GetInputCapture()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone))
+	modal := jp.timeRange.modal
+	if !modal.Visible() || relativeItems(modal)[0] != "any time" {
+		t.Fatal("Enter on the Time range row didn't open the modal with \"any time\"")
+	}
+	modal.applyRelative(0) // 15m
+
+	if host.focused != jp.form {
+		t.Errorf("focus after the modal = %v, want the prompt", host.focused)
+	}
+	if !jp.visible {
+		t.Error("picking a range closed the prompt")
+	}
+	jp.continueNow()
+	if got.Range.Mode != ui.TimeRangeRelative || got.Range.PresetIdx != 0 {
+		t.Errorf("continued with range %+v, want relative 15m", got.Range)
 	}
 }

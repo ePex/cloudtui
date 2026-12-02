@@ -182,10 +182,10 @@ func NewDatadogLogsView(a ui.DatadogLogsHost, timeRangeModal *dialog.TimeRangeMo
 			dv.search()
 			return nil
 		case 't':
-			timeRangeModal.Show(dv.tr, func(tr ui.TimeRange) {
+			timeRangeModal.Show(dv.tr, false, func(tr ui.TimeRange) {
 				dv.tr = tr
 				dv.search()
-			})
+			}, nil)
 			return nil
 		case '/':
 			ui.SetInputFieldText(dv.queryInput, dv.query)

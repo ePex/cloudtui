@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -14,7 +15,7 @@ import (
 func newTestMessageFilter(t *testing.T) (*MessageFilter, *testHost) {
 	t.Helper()
 	host := newTestHost()
-	return NewMessageFilter(host), host
+	return NewMessageFilter(host, NewTimeRangeModal(host)), host
 }
 
 // TestShowRefreshesStaleAutocomplete is a regression test: NewMessageFilter
@@ -237,8 +238,8 @@ func TestApplyWhileScanningUsesTheTypedText(t *testing.T) {
 
 	mf.apply()
 
-	if host.appliedFilter == nil || host.appliedFilter.JMSType != "TypeB" {
-		t.Errorf("applied filter = %+v, want JMSType TypeB", host.appliedFilter)
+	if host.appliedQuery == nil || host.appliedQuery.JMSType != "TypeB" {
+		t.Errorf("applied query = %+v, want JMSType TypeB", host.appliedQuery)
 	}
 }
 
@@ -327,5 +328,123 @@ func TestMessageFilterArrowChoiceOfScanEntryRunsTheScan(t *testing.T) {
 	}
 	if got := mf.jmsTypeItem.GetText(); got != "Ty" {
 		t.Errorf("field = %q, want the typed %q — the scan entry never goes into the field", got, "Ty")
+	}
+}
+
+// TestMessageFilterKeepsTimeOfDayOnReopen is a regression test: Show used
+// to prefill From/To date-only, so re-applying the reopened form silently
+// widened a "15:30 → 16:00" window to whole days.
+func TestMessageFilterKeepsTimeOfDayOnReopen(t *testing.T) {
+	useTestZone(t)
+	mf, host := newTestMessageFilter(t)
+	want := ui.TimeRange{
+		Mode: ui.TimeRangeAbsolute,
+		From: time.Date(2026, 12, 1, 15, 30, 0, 0, testZone),
+		To:   time.Date(2026, 12, 1, 16, 0, 0, 0, testZone),
+	}
+	host.messagesQuery = ui.MessageQuery{Range: want}
+
+	mf.Show()
+	mf.apply()
+
+	if host.appliedQuery == nil {
+		t.Fatal("apply() didn't apply a filter")
+	}
+	if got := host.appliedQuery.Range; got.Mode != want.Mode || !got.From.Equal(want.From) || !got.To.Equal(want.To) {
+		t.Errorf("re-applied range = %+v, want unchanged %+v", got, want)
+	}
+}
+
+// TestMessageFilterTimeRangePrefill: the row shows the active query's
+// range, relative ones as "last …", and nothing typed reaches it.
+func TestMessageFilterTimeRangePrefill(t *testing.T) {
+	mf, host := newTestMessageFilter(t)
+	host.messagesQuery = ui.MessageQuery{Range: ui.TimeRange{Mode: ui.TimeRangeRelative, PresetIdx: 1}}
+
+	mf.Show()
+
+	field := mf.timeRange.field
+	if got, want := field.GetText(), "last 1h"; got != want {
+		t.Errorf("Time range row = %q, want %q", got, want)
+	}
+	capture := field.GetInputCapture()
+	if got := capture(tcell.NewEventKey(tcell.KeyRune, 'x', tcell.ModNone)); got != nil {
+		t.Error("a typed rune reached the read-only Time range row")
+	}
+	if got := capture(tcell.NewEventKey(tcell.KeyBackspace2, 0, tcell.ModNone)); got != nil {
+		t.Error("Backspace reached the read-only Time range row")
+	}
+	if got := capture(tcell.NewEventKey(tcell.KeyTab, 0, tcell.ModNone)); got == nil {
+		t.Error("Tab was swallowed; it must still move through the form")
+	}
+}
+
+// TestMessageFilterTimeRangeApply: Enter on the row opens the modal with
+// "any time" offered; a range picked there shows in the row and takes
+// effect with Apply, and focus comes back to the form.
+func TestMessageFilterTimeRangeApply(t *testing.T) {
+	mf, host := newTestMessageFilter(t)
+	mf.Show()
+	modal := mf.timeRange.modal
+
+	mf.timeRange.field.GetInputCapture()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone))
+	if !modal.Visible() {
+		t.Fatal("Enter on the Time range row didn't open the modal")
+	}
+	if items := relativeItems(modal); items[0] != "any time" {
+		t.Errorf("modal's first entry = %q, want \"any time\"", items[0])
+	}
+
+	modal.applyRelative(1) // 1h
+	if host.focused != mf.form {
+		t.Errorf("focus after the modal closed = %v, want the filter form", host.focused)
+	}
+	if got, want := mf.timeRange.field.GetText(), "last 1h"; got != want {
+		t.Errorf("Time range row = %q, want %q", got, want)
+	}
+	if host.appliedQuery != nil {
+		t.Fatal("picking a range applied the filter before Apply")
+	}
+
+	mf.apply()
+	if host.appliedQuery == nil {
+		t.Fatal("apply() didn't apply a filter")
+	}
+	if got := host.appliedQuery.Range; got.Mode != ui.TimeRangeRelative || got.PresetIdx != 1 {
+		t.Errorf("applied range = %+v, want relative 1h", got)
+	}
+}
+
+// TestMessageFilterTimeRangeCancelDrops: a range picked and then
+// cancelled isn't applied, and reopening shows the active one again.
+func TestMessageFilterTimeRangeCancelDrops(t *testing.T) {
+	mf, host := newTestMessageFilter(t)
+	mf.Show()
+	mf.timeRange.open()
+	mf.timeRange.modal.applyRelative(1)
+
+	mf.close()
+	if host.appliedQuery != nil {
+		t.Error("closing the form applied the picked range")
+	}
+
+	mf.Show()
+	if got, want := mf.timeRange.field.GetText(), "any time"; got != want {
+		t.Errorf("Time range row after reopening = %q, want %q", got, want)
+	}
+}
+
+func TestMessageFilterClearResetsTimeRange(t *testing.T) {
+	mf, host := newTestMessageFilter(t)
+	host.messagesQuery = ui.MessageQuery{JMSType: "TypeA", Range: ui.TimeRange{Mode: ui.TimeRangeRelative, PresetIdx: 1}, MaxCount: 5}
+	mf.Show()
+
+	mf.clear()
+
+	if host.appliedQuery == nil || *host.appliedQuery != (ui.MessageQuery{}) {
+		t.Errorf("applied query = %+v, want the zero query", host.appliedQuery)
+	}
+	if got, want := mf.timeRange.field.GetText(), "any time"; got != want {
+		t.Errorf("Time range row = %q, want %q", got, want)
 	}
 }

@@ -53,16 +53,16 @@ func (a *App) ReloadAfterSend(queueName string) {
 	}
 }
 
-func (a *App) MessagesFilter() queue.MessageFilter {
-	return a.messagesV.Filter()
+func (a *App) MessagesQuery() ui.MessageQuery {
+	return a.messagesV.Query()
 }
 
-// ApplyMessagesFilter sets f as the messages view's active filter,
+// ApplyMessagesQuery sets q as the messages view's active filter,
 // updates its title, and reloads. Extracted from MessageFilter.apply
 // and .clear, which each did this identical 3-line sequence inline
 // before this method existed.
-func (a *App) ApplyMessagesFilter(f queue.MessageFilter) {
-	a.messagesV.ApplyFilter(f)
+func (a *App) ApplyMessagesQuery(q ui.MessageQuery) {
+	a.messagesV.ApplyQuery(q)
 }
 
 func (a *App) FocusMessages() { a.tv.SetFocus(a.messagesV.Table()) }

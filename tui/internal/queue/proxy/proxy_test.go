@@ -196,10 +196,10 @@ func TestBrowseMessagesFilterQuery(t *testing.T) {
 		if got, want := q.Get("filter.messageId"), "ID:m1"; got != want {
 			t.Errorf("filter.messageId = %q, want %q", got, want)
 		}
-		if got, want := q.Get("filter.fromDate"), "2025-01-31T08:30:00Z"; got != want {
+		if got, want := q.Get("filter.fromDate"), "2025-01-31T08:30:00.000Z"; got != want {
 			t.Errorf("filter.fromDate = %q, want %q", got, want)
 		}
-		if got, want := q.Get("filter.toDate"), "2025-02-01T17:00:00Z"; got != want {
+		if got, want := q.Get("filter.toDate"), "2025-02-01T17:00:00.000Z"; got != want {
 			t.Errorf("filter.toDate = %q, want %q", got, want)
 		}
 		if got, want := q.Get("filter.maxCount"), "10"; got != want {
@@ -214,6 +214,23 @@ func TestBrowseMessagesFilterQuery(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("BrowseMessages() error = %v", err)
+	}
+}
+
+// TestToFilterDTOKeepsMilliseconds: a whole-day upper bound ends at
+// .999, and mq-proxy compares it inclusively — dropping the fraction would
+// miss the day's last second. Non-UTC input is sent as UTC.
+func TestToFilterDTOKeepsMilliseconds(t *testing.T) {
+	zone := time.FixedZone("UTC+2", 2*60*60)
+	dto := toFilterDTO(queue.MessageFilter{
+		FromDate: time.Date(2026, 12, 1, 0, 0, 0, 0, zone),
+		ToDate:   time.Date(2026, 12, 1, 23, 59, 59, 999_000_000, zone),
+	})
+	if got, want := dto.FromDate, "2026-11-30T22:00:00.000Z"; got != want {
+		t.Errorf("FromDate = %q, want %q", got, want)
+	}
+	if got, want := dto.ToDate, "2026-12-01T21:59:59.999Z"; got != want {
+		t.Errorf("ToDate = %q, want %q", got, want)
 	}
 }
 

@@ -21,11 +21,11 @@ import (
 func newTestMessagesView(t *testing.T) (*fakeViewHost, *dialog.ConfirmDialog, *dialog.MovePicker, *MessagesView) {
 	t.Helper()
 	host := newFakeViewHost()
-	messageFilter := dialog.NewMessageFilter(host)
+	messageFilter := dialog.NewMessageFilter(host, dialog.NewTimeRangeModal(host))
 	sendMessage := dialog.NewSendMessageOverlay(host, dialog.NewSnippetPicker(host, snippet.NewStore("")), dialog.NewConfirmDialog(host))
 	confirm := dialog.NewConfirmDialog(host)
 	movePicker := dialog.NewMovePicker(host)
-	return host, confirm, movePicker, NewMessagesView(host, messageFilter, sendMessage, confirm, movePicker, dialog.NewJMSTypePrompt(host), dialog.NewTextPrompt(host), func(string, queue.Message) {})
+	return host, confirm, movePicker, NewMessagesView(host, messageFilter, sendMessage, confirm, movePicker, dialog.NewJMSTypePrompt(host, dialog.NewTimeRangeModal(host)), dialog.NewTextPrompt(host), func(string, queue.Message) {})
 }
 
 // newTestMessagesViewWithMsgs builds a MessagesView already populated via
@@ -219,12 +219,12 @@ func TestMessagesViewWrapNavigationSkipsContinuationRows(t *testing.T) {
 
 func TestMessagesViewWrapSelectedFuncOpensCorrectMessage(t *testing.T) {
 	host := newFakeViewHost()
-	messageFilter := dialog.NewMessageFilter(host)
+	messageFilter := dialog.NewMessageFilter(host, dialog.NewTimeRangeModal(host))
 	sendMessage := dialog.NewSendMessageOverlay(host, dialog.NewSnippetPicker(host, snippet.NewStore("")), dialog.NewConfirmDialog(host))
 	confirm := dialog.NewConfirmDialog(host)
 	movePicker := dialog.NewMovePicker(host)
 	var selected queue.Message
-	mv := NewMessagesView(host, messageFilter, sendMessage, confirm, movePicker, dialog.NewJMSTypePrompt(host), dialog.NewTextPrompt(host), func(_ string, m queue.Message) {
+	mv := NewMessagesView(host, messageFilter, sendMessage, confirm, movePicker, dialog.NewJMSTypePrompt(host, dialog.NewTimeRangeModal(host)), dialog.NewTextPrompt(host), func(_ string, m queue.Message) {
 		selected = m
 	})
 	mv.repaint([]queue.Message{
@@ -376,7 +376,7 @@ func TestMessagesViewTitleUpdatesWithFilterAndSearch(t *testing.T) {
 		t.Errorf("title = %q, want %q", got, want)
 	}
 
-	mv.filter = queue.MessageFilter{JMSType: "order-created"}
+	mv.query = ui.MessageQuery{JMSType: "order-created"}
 	mv.updateTitle()
 	if got, want := mv.table.GetTitle(), " Messages — orders (filter: type=order-created max=500) "; got != want {
 		t.Errorf("title with filter = %q, want %q", got, want)
@@ -387,7 +387,7 @@ func TestMessagesViewTitleUpdatesWithFilterAndSearch(t *testing.T) {
 		t.Errorf("title with filter and search = %q, want %q", got, want)
 	}
 
-	mv.filter = queue.MessageFilter{JMSType: "order-created", MaxCount: 25}
+	mv.query = ui.MessageQuery{JMSType: "order-created", MaxCount: 25}
 	mv.updateTitle()
 	if got, want := mv.table.GetTitle(), " Messages — orders (filter: type=order-created max=25) [search: foo] "; got != want {
 		t.Errorf("title with explicit max count = %q, want %q", got, want)
@@ -453,15 +453,15 @@ func TestMessagesViewApplyLoadSetsTheTitleNote(t *testing.T) {
 		t.Errorf("title = %q, want %q", got, want)
 	}
 
-	mv.filter = queue.MessageFilter{JMSType: "TypeB"}
+	mv.query = ui.MessageQuery{JMSType: "TypeB"}
 	mv.applyQuickSearch("foo")
-	mv.applyLoad("orders", withDefaultMaxCount(mv.filter), nil, true, -1, nil)
+	mv.applyLoad("orders", withDefaultMaxCount(mv.query.Resolve(time.Now())), nil, true, -1, nil)
 	want := " Messages — orders (filter: type=TypeB max=500) (first 0 browsed, more on queue) [search: foo] "
 	if got := mv.table.GetTitle(); got != want {
 		t.Errorf("filtered title = %q, want %q", got, want)
 	}
 
-	mv.applyLoad("orders", withDefaultMaxCount(mv.filter), nil, false, -1, nil)
+	mv.applyLoad("orders", withDefaultMaxCount(mv.query.Resolve(time.Now())), nil, false, -1, nil)
 	if got, want := mv.table.GetTitle(), " Messages — orders (filter: type=TypeB max=500) [search: foo] "; got != want {
 		t.Errorf("complete browse title = %q, want %q (no note)", got, want)
 	}
@@ -732,11 +732,15 @@ func TestMessagesViewPurgeKeyShowsJMSTypePrompt(t *testing.T) {
 // TestMessagesViewPurgePromptContinuesToConfirm follows the purge past the
 // prompt: Enter on a blank JMS Type continues to the confirm dialog.
 func TestMessagesViewPurgePromptContinuesToConfirm(t *testing.T) {
-	_, confirm, _, mv := newTestMessagesView(t)
+	host, confirm, _, mv := newTestMessagesView(t)
+	// The prompt's automatic scan would finish on its own goroutine (the
+	// fake host runs QueueUpdateDraw inline), racing the key press below.
+	host.scanJMSTypesFn = func(context.Context, string, int) (ui.JMSTypeScan, error) { select {} }
 	mv.queueName = "orders"
 	mv.table.GetInputCapture()(tcell.NewEventKey(tcell.KeyRune, 'p', tcell.ModNone))
 
-	mv.purge.prompt.Primitive().InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), func(tview.Primitive) {})
+	focusTree(mv.purge.prompt.Primitive())
+	send(mv.purge.prompt.Primitive(), key(tcell.KeyEnter))
 
 	if mv.purge.prompt.Visible() {
 		t.Error("JMS Type prompt still visible after Enter on a blank field")
@@ -867,9 +871,9 @@ func newTestMessagesViewWithDrawSignal(t *testing.T, b *fakeQueueBackend) (*draw
 	base := newFakeViewHost()
 	base.backend = b
 	host := &drawSignalingHost{fakeViewHost: base, drawn: make(chan struct{}, 4)}
-	mv := NewMessagesView(host, dialog.NewMessageFilter(host),
+	mv := NewMessagesView(host, dialog.NewMessageFilter(host, dialog.NewTimeRangeModal(host)),
 		dialog.NewSendMessageOverlay(host, dialog.NewSnippetPicker(host, snippet.NewStore("")), dialog.NewConfirmDialog(host)),
-		dialog.NewConfirmDialog(host), dialog.NewMovePicker(host), dialog.NewJMSTypePrompt(host), dialog.NewTextPrompt(host),
+		dialog.NewConfirmDialog(host), dialog.NewMovePicker(host), dialog.NewJMSTypePrompt(host, dialog.NewTimeRangeModal(host)), dialog.NewTextPrompt(host),
 		func(string, queue.Message) {})
 	return host, mv
 }
@@ -1111,5 +1115,159 @@ func TestMessagesViewRunBulkMove(t *testing.T) {
 			t.Errorf("marked %v: moved %v, want %d", tt.marked, moved, len(ids))
 		}
 		mu.Unlock()
+	}
+}
+
+// TestDescribeMessageQueryRange: the title shows the time range as the
+// modal labels it — local time, a bare date for whole days, minutes
+// otherwise — and a relative one as "last …". It used to format the
+// stored UTC instant date-only, which showed the previous day east of UTC
+// and dropped the time of day.
+func TestDescribeMessageQueryRange(t *testing.T) {
+	zone := time.FixedZone("UTC+2", 2*60*60)
+	orig := time.Local
+	time.Local = zone
+	t.Cleanup(func() { time.Local = orig })
+
+	tests := []struct {
+		name string
+		q    ui.MessageQuery
+		want string
+	}{
+		{"any time shows no range", ui.MessageQuery{}, "max=500"},
+		{"relative", ui.MessageQuery{JMSType: "order-created", Range: ui.TimeRange{Mode: ui.TimeRangeRelative, PresetIdx: 1}, MaxCount: 100}, "type=order-created last 1h max=100"},
+		{"absolute in local time", ui.MessageQuery{Range: ui.TimeRange{
+			Mode: ui.TimeRangeAbsolute,
+			From: time.Date(2026, 12, 1, 0, 0, 0, 0, zone).UTC(),
+			To:   time.Date(2026, 12, 2, 16, 0, 0, 0, zone).UTC(),
+		}}, "2026-12-01 → 2026-12-02 16:00 max=500"},
+		{"open-ended", ui.MessageQuery{Range: ui.TimeRange{
+			Mode: ui.TimeRangeAbsolute,
+			From: time.Date(2026, 12, 1, 15, 30, 0, 0, zone),
+		}}, "from 2026-12-01 15:30 max=500"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := describeMessageQuery(tt.q); got != tt.want {
+				t.Errorf("describeMessageQuery() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestMessagesViewLoadResolvesRelativeRange: every Load resolves a
+// relative range against the current time, so "last 15m" moves with each
+// refresh instead of staying where it was when applied.
+func TestMessagesViewLoadResolvesRelativeRange(t *testing.T) {
+	var mu sync.Mutex
+	var got []queue.MessageFilter
+	backend := &fakeQueueBackend{browseFn: func(_ context.Context, _ string, f queue.MessageFilter) ([]queue.Message, bool, error) {
+		mu.Lock()
+		got = append(got, f)
+		mu.Unlock()
+		return nil, false, nil
+	}}
+	host, mv := newTestMessagesViewWithDrawSignal(t, backend)
+	mv.queueName = "orders"
+	mv.query = ui.MessageQuery{Range: ui.TimeRange{Mode: ui.TimeRangeRelative, PresetIdx: 0}} // 15m
+
+	var before, after [2]time.Time
+	for i := range 2 {
+		before[i] = time.Now()
+		mv.Load()
+		<-host.drawn
+		after[i] = time.Now()
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 2 {
+		t.Fatalf("browsed %d times, want 2", len(got))
+	}
+	for i, f := range got {
+		if f.ToDate.Before(before[i]) || f.ToDate.After(after[i]) {
+			t.Errorf("load %d: To = %v, want the time of that load (%v … %v)", i, f.ToDate, before[i], after[i])
+		}
+		if d := f.ToDate.Sub(f.FromDate); d != 15*time.Minute {
+			t.Errorf("load %d: window = %v, want 15m", i, d)
+		}
+	}
+}
+
+// TestMessagesViewPurgePrefillsTheActiveFilter: 'p' starts the purge from
+// the active filter's type and time range, without its max count (bulk
+// operations take none).
+func TestMessagesViewPurgePrefillsTheActiveFilter(t *testing.T) {
+	var got *queue.MessageFilter
+	backend := &fakeQueueBackend{deleteMessagesFn: func(_ context.Context, _ string, f queue.MessageFilter) (int, error) {
+		got = &f
+		return 1, nil
+	}}
+	host, mv := newTestMessagesViewWithDrawSignal(t, backend)
+	host.scanJMSTypesFn = func(context.Context, string, int) (ui.JMSTypeScan, error) { select {} }
+	mv.queueName = "orders"
+	mv.query = ui.MessageQuery{JMSType: "TypeB", Range: ui.TimeRange{Mode: ui.TimeRangeRelative, PresetIdx: 1}, MaxCount: 25}
+
+	mv.table.GetInputCapture()(tcell.NewEventKey(tcell.KeyRune, 'p', tcell.ModNone))
+	focusTree(mv.purge.prompt.Primitive())
+	send(mv.purge.prompt.Primitive(), key(tcell.KeyEnter))
+	confirmYes(mv.purge.confirm)
+	<-host.drawn
+
+	if got == nil {
+		t.Fatal("purge didn't call DeleteMessages")
+	}
+	if got.JMSType != "TypeB" || got.ToDate.Sub(got.FromDate) != time.Hour || got.MaxCount != 0 {
+		t.Errorf("DeleteMessages filter = %+v, want TypeB over the last 1h, no max count", *got)
+	}
+}
+
+// TestMessagesViewMoveAllPrefillsTheActiveFilter: 'M' moves from the open
+// queue like the queue list's 'M', starting from the active filter's type
+// and time range, and reloads the view afterwards.
+func TestMessagesViewMoveAllPrefillsTheActiveFilter(t *testing.T) {
+	moved := make(chan queue.MessageFilter, 1)
+	backend := &fakeQueueBackend{
+		summaries: []queue.Summary{{Name: "orders"}, {Name: "archive"}},
+		moveMessagesFn: func(_ context.Context, src, _ string, f queue.MessageFilter) (int, error) {
+			if src != "orders" {
+				t.Errorf("moved from %q, want the open queue", src)
+			}
+			moved <- f
+			return 1, nil
+		},
+	}
+	host, mv := newTestMessagesViewWithDrawSignal(t, backend)
+	host.scanJMSTypesFn = func(context.Context, string, int) (ui.JMSTypeScan, error) { select {} }
+	mv.queueName = "orders"
+	mv.query = ui.MessageQuery{JMSType: "TypeB", Range: ui.TimeRange{Mode: ui.TimeRangeRelative, PresetIdx: 1}, MaxCount: 25}
+
+	mv.table.GetInputCapture()(tcell.NewEventKey(tcell.KeyRune, 'M', tcell.ModNone))
+	if !mv.moveAll.prompt.Visible() {
+		t.Fatal("'M' didn't open the filter prompt")
+	}
+	focusTree(mv.moveAll.prompt.Primitive())
+	send(mv.moveAll.prompt.Primitive(), key(tcell.KeyEnter))
+	<-host.drawn // the picker's queue list
+	focusTree(mv.moveAll.picker.Primitive())
+	send(mv.moveAll.picker.Primitive(), key(tcell.KeyEnter))
+
+	select {
+	case got := <-moved:
+		if got.JMSType != "TypeB" || got.ToDate.Sub(got.FromDate) != time.Hour || got.MaxCount != 0 {
+			t.Errorf("MoveMessages filter = %+v, want TypeB over the last 1h, no max count", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("choosing a target didn't move anything")
+	}
+	<-host.drawn // the move's result
+	select {
+	case <-host.drawn: // the reload
+	case <-time.After(2 * time.Second):
+		t.Fatal("the view didn't reload after the move")
+	}
+	ops := host.operationsSnapshot()
+	if last := ops[len(ops)-1]; last.title != `Loading messages from "orders"` {
+		t.Errorf("last operation = %q, want the reload", last.title)
 	}
 }

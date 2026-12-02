@@ -19,7 +19,7 @@ type testHost struct {
 	cfg             config.Config
 	backend         queue.Backend
 	listAWSProfiles func(context.Context) ([]awsprofile.Profile, error)
-	messagesFilter  queue.MessageFilter
+	messagesQuery   ui.MessageQuery
 	deleteResult    bool // DeleteConnection's return value
 
 	shownPages              []string
@@ -40,7 +40,7 @@ type testHost struct {
 	messagesQueueName       string
 	scanJMSTypesFn          func(ctx context.Context, queueName string, maxCount int) (ui.JMSTypeScan, error)
 	reloadedQueue           string
-	appliedFilter           *queue.MessageFilter
+	appliedQuery            *ui.MessageQuery
 	focusMessagesCalls      int
 }
 
@@ -114,9 +114,9 @@ func (h *testHost) ToggleFavorite(kind config.FavoriteKind, profile, name string
 func (h *testHost) Backend() queue.Backend           { return h.backend }
 func (h *testHost) ReloadAfterSend(queueName string) { h.reloadedQueue = queueName }
 
-func (h *testHost) MessagesFilter() queue.MessageFilter       { return h.messagesFilter }
-func (h *testHost) ApplyMessagesFilter(f queue.MessageFilter) { h.appliedFilter = &f }
-func (h *testHost) FocusMessages()                            { h.focusMessagesCalls++ }
+func (h *testHost) MessagesQuery() ui.MessageQuery       { return h.messagesQuery }
+func (h *testHost) ApplyMessagesQuery(q ui.MessageQuery) { h.appliedQuery = &q }
+func (h *testHost) FocusMessages()                       { h.focusMessagesCalls++ }
 
 func (h *testHost) LoadedJMSTypes() []string  { return h.loadedJMSTypes }
 func (h *testHost) MessagesQueueName() string { return h.messagesQueueName }

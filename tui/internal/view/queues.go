@@ -1,8 +1,6 @@
 package view
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -40,6 +38,7 @@ type QueuesView struct {
 	sendMessage   *dialog.SendMessageOverlay
 	jmsTypePrompt *dialog.JMSTypePrompt
 	purge         purgeFlow
+	moveAll       moveAllFlow
 	export        exportFlow
 	filter        string          // active filter (empty = no filter)
 	allSummaries  []queue.Summary // full unfiltered list from last load
@@ -113,6 +112,7 @@ func NewQueuesView(a ui.Host, b queue.Backend, confirm *dialog.ConfirmDialog, mo
 
 	qv := &QueuesView{table: table, filterInput: filterInput, flex: flex, host: a, backend: b, confirm: confirm, movePicker: movePicker, sendMessage: sendMessage, jmsTypePrompt: jmsTypePrompt, sortAsc: true}
 	qv.purge = purgeFlow{host: a, backend: func() queue.Backend { return qv.backend }, prompt: jmsTypePrompt, confirm: confirm}
+	qv.moveAll = moveAllFlow{host: a, backend: func() queue.Backend { return qv.backend }, prompt: jmsTypePrompt, picker: movePicker}
 	qv.export = newExportFlow(a, textPrompt, confirm)
 	qv.setHeader()
 
@@ -160,7 +160,7 @@ func NewQueuesView(a ui.Host, b queue.Backend, confirm *dialog.ConfirmDialog, mo
 			if cell == nil || cell.Text == "" || row == 0 {
 				return nil
 			}
-			qv.purge.start(cell.Text, qv.restoreShortcuts, qv.Load, qv.showError)
+			qv.purge.start(cell.Text, ui.MessageQuery{}, qv.restoreShortcuts, qv.Load, qv.showError)
 			return nil
 		case 'M':
 			row, _ := qv.table.GetSelection()
@@ -168,10 +168,7 @@ func NewQueuesView(a ui.Host, b queue.Backend, confirm *dialog.ConfirmDialog, mo
 			if cell == nil || cell.Text == "" || row == 0 {
 				return nil
 			}
-			srcQueue := cell.Text
-			qv.jmsTypePrompt.Show("Move All", srcQueue, func(jmsType string) {
-				qv.pickMoveAllTarget(srcQueue, jmsType)
-			}, qv.restoreShortcuts)
+			qv.moveAll.start(cell.Text, ui.MessageQuery{}, qv.restoreShortcuts, qv.Load, qv.showError)
 			return nil
 		case 'c':
 			row, _ := qv.table.GetSelection()
@@ -216,63 +213,6 @@ func (qv *QueuesView) restoreShortcuts() {
 		lines = append(lines, fmt.Sprintf("[%s]<%s>[-] %s", qv.host.Config().Colors.Accent, sc.Key, sc.Description))
 	}
 	qv.host.SetContextHint(strings.Join(lines, "\n"))
-}
-
-// pickMoveAllTarget shows the move-picker for srcQueue, and on target
-// selection performs the move via runMoveAll.
-func (qv *QueuesView) pickMoveAllTarget(srcQueue, jmsType string) {
-	qv.movePicker.Show(srcQueue, func(target string) {
-		qv.runMoveAll(srcQueue, target, jmsType)
-	}, qv.restoreShortcuts)
-}
-
-// runMoveAll moves srcQueue's messages (or only jmsType's) to target via
-// doMoveAll, as a stoppable operation in the progress modal (spec/24),
-// and reports the result. It blocks on the backend,
-// so it must run off the UI goroutine (the move picker calls onSelect in
-// a goroutine of its own).
-func (qv *QueuesView) runMoveAll(srcQueue, target, jmsType string) {
-	op := qv.host.StartOperation(moveAllTitle(srcQueue, target, jmsType), 0, ui.OpStoppable)
-	count, err := qv.doMoveAll(op.Ctx(), srcQueue, target, jmsType)
-	err = unlessQueueEmptied(qv.backend, srcQueue, jmsType, err)
-	var warning string
-	if err == nil {
-		warning = filteredRemainderWarning(context.Background(), qv.backend, srcQueue, jmsType)
-	}
-	qv.host.QueueUpdateDraw(func() {
-		op.Finish()
-		if errors.Is(err, context.Canceled) {
-			qv.host.SetStatus(fmt.Sprintf("Moved %d message(s) from %q to %q", count, srcQueue, target) + cancelledSuffix)
-			qv.Load()
-			return
-		}
-		if err != nil {
-			slog.Error("queues: move all failed", "src", srcQueue, "dst", target, "jmsType", jmsType, "error", err)
-			qv.showError(err)
-			return
-		}
-		qv.host.SetStatus(fmt.Sprintf("Moved %d message(s) from %q to %q", count, srcQueue, target) + warning)
-		qv.Load()
-	})
-}
-
-// moveAllTitle is the progress modal's title for a move-all.
-func moveAllTitle(srcQueue, target, jmsType string) string {
-	if jmsType == "" {
-		return fmt.Sprintf("Moving all messages from %q to %q", srcQueue, target)
-	}
-	return fmt.Sprintf("Moving %s messages from %q to %q", jmsType, srcQueue, target)
-}
-
-// doMoveAll dispatches to the backend call matching jmsType:
-// MoveAllMessages (the existing fast, native path) when empty, or
-// MoveMessages with a JMSType filter otherwise — same reasoning as
-// purge (purge.go).
-func (qv *QueuesView) doMoveAll(ctx context.Context, srcQueue, target, jmsType string) (int, error) {
-	if jmsType == "" {
-		return qv.backend.MoveAllMessages(ctx, srcQueue, target)
-	}
-	return qv.backend.MoveMessages(ctx, srcQueue, target, queue.MessageFilter{JMSType: jmsType})
 }
 
 // Activate reloads the queue list. Called by SwitchTo each time the queues

@@ -195,7 +195,7 @@ func TestDialogsFullyRecolorOnLiveThemeSwitch(t *testing.T) {
 			return ce, func() { ce.Show(host.cfg.Connections[0], false, host.cfg.Connections[0].Name) }
 		}},
 		{"MessageFilter", false, func(t *testing.T, host *testHost) (overlay, func()) {
-			mf := NewMessageFilter(host)
+			mf := NewMessageFilter(host, NewTimeRangeModal(host))
 			return mf, mf.Show
 		}},
 		{"JMSTypePrompt", false, func(t *testing.T, host *testHost) (overlay, func()) {
@@ -203,12 +203,12 @@ func TestDialogsFullyRecolorOnLiveThemeSwitch(t *testing.T) {
 			// result handler on the scan's goroutine, racing this test's
 			// drawing and re-theming. Keep it from completing.
 			host.scanJMSTypesFn = blockForever
-			jp := NewJMSTypePrompt(host)
-			return jp, func() { jp.Show("Purge", "orders", func(string) {}, func() {}) }
+			jp := NewJMSTypePrompt(host, NewTimeRangeModal(host))
+			return jp, func() { jp.Show("Purge", "orders", ui.MessageQuery{}, func(ui.MessageQuery) {}, func() {}) }
 		}},
 		{"TimeRangeModal", false, func(t *testing.T, host *testHost) (overlay, func()) {
 			tm := NewTimeRangeModal(host)
-			return tm, func() { tm.Show(ui.TimeRange{}, func(ui.TimeRange) {}) }
+			return tm, func() { tm.Show(ui.TimeRange{}, false, func(ui.TimeRange) {}, nil) }
 		}},
 		{"DatadogEditor", false, func(t *testing.T, host *testHost) (overlay, func()) {
 			de := NewDatadogEditor(host)
