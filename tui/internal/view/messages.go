@@ -47,6 +47,7 @@ type MessagesView struct {
 	confirm       *dialog.ConfirmDialog
 	movePicker    *dialog.MovePicker
 	purge         purgeFlow
+	moveAll       moveAllFlow
 	queueName     string
 	allMsgs       []queue.Message // full set from the last load, pre-quick-search
 	quickSearch   string          // active quick-search text (client-side)
@@ -143,7 +144,7 @@ func (mv *MessagesView) Shortcuts() []ui.Shortcut {
 		{Key: "d", Description: "delete marked/current"},
 		{Key: "m", Description: "move marked/current"},
 		{Key: "r", Description: "refresh"},
-		{Key: "p", Description: "purge"},
+		{Key: "p/M", Description: "purge/move queue"},
 		{Key: "c", Description: "create message"},
 		{Key: "e", Description: "export marked/shown"},
 		{Key: "/", Description: "quick search"},
@@ -172,6 +173,7 @@ func NewMessagesView(a ui.MessagesHost, messageFilter *dialog.MessageFilter, sen
 
 	mv := &MessagesView{table: table, searchInput: searchInput, flex: flex, host: a, messageFilter: messageFilter, sendMessage: sendMessage, confirm: confirm, movePicker: movePicker}
 	mv.purge = purgeFlow{host: a, backend: a.Backend, prompt: jmsTypePrompt, confirm: confirm}
+	mv.moveAll = moveAllFlow{host: a, backend: a.Backend, prompt: jmsTypePrompt, picker: movePicker}
 	mv.export = newExportFlow(a, textPrompt, confirm)
 	mv.setHeader()
 
@@ -249,6 +251,9 @@ func NewMessagesView(a ui.MessagesHost, messageFilter *dialog.MessageFilter, sen
 			return nil
 		case event.Rune() == 'p':
 			mv.purge.start(mv.queueName, mv.query, mv.restoreShortcuts, mv.Load, mv.showError)
+			return nil
+		case event.Rune() == 'M':
+			mv.moveAll.start(mv.queueName, mv.query, mv.restoreShortcuts, mv.Load, mv.showError)
 			return nil
 		case event.Rune() == 'j':
 			return tcell.NewEventKey(tcell.KeyDown, 0, tcell.ModNone)

@@ -44,7 +44,7 @@ Every task leaves `task build:tui` and `task test:tui` green, with
    `view/moveall.go` with no behavior change. Tests moved along.
 10. [x] **Move-all uses the query.** Same as task 8 for move-all
     (dispatch, wording, warnings). Tests: dispatch, wording.
-11. [ ] **`M` in the messages view.** Binding + shortcut hint, prefill
+11. [x] **`M` in the messages view.** Binding + shortcut hint, prefill
     from the active query, reload on done. Tests: key opens the prompt
     prefilled, reload after done.
 12. [ ] **Live verification** (`verify-live`, both Jolokia and

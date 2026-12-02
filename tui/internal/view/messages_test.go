@@ -1221,3 +1221,53 @@ func TestMessagesViewPurgePrefillsTheActiveFilter(t *testing.T) {
 		t.Errorf("DeleteMessages filter = %+v, want TypeB over the last 1h, no max count", *got)
 	}
 }
+
+// TestMessagesViewMoveAllPrefillsTheActiveFilter: 'M' moves from the open
+// queue like the queue list's 'M', starting from the active filter's type
+// and time range, and reloads the view afterwards.
+func TestMessagesViewMoveAllPrefillsTheActiveFilter(t *testing.T) {
+	moved := make(chan queue.MessageFilter, 1)
+	backend := &fakeQueueBackend{
+		summaries: []queue.Summary{{Name: "orders"}, {Name: "archive"}},
+		moveMessagesFn: func(_ context.Context, src, _ string, f queue.MessageFilter) (int, error) {
+			if src != "orders" {
+				t.Errorf("moved from %q, want the open queue", src)
+			}
+			moved <- f
+			return 1, nil
+		},
+	}
+	host, mv := newTestMessagesViewWithDrawSignal(t, backend)
+	host.scanJMSTypesFn = func(context.Context, string, int) (ui.JMSTypeScan, error) { select {} }
+	mv.queueName = "orders"
+	mv.query = ui.MessageQuery{JMSType: "TypeB", Range: ui.TimeRange{Mode: ui.TimeRangeRelative, PresetIdx: 1}, MaxCount: 25}
+
+	mv.table.GetInputCapture()(tcell.NewEventKey(tcell.KeyRune, 'M', tcell.ModNone))
+	if !mv.moveAll.prompt.Visible() {
+		t.Fatal("'M' didn't open the filter prompt")
+	}
+	focusTree(mv.moveAll.prompt.Primitive())
+	send(mv.moveAll.prompt.Primitive(), key(tcell.KeyEnter))
+	<-host.drawn // the picker's queue list
+	focusTree(mv.moveAll.picker.Primitive())
+	send(mv.moveAll.picker.Primitive(), key(tcell.KeyEnter))
+
+	select {
+	case got := <-moved:
+		if got.JMSType != "TypeB" || got.ToDate.Sub(got.FromDate) != time.Hour || got.MaxCount != 0 {
+			t.Errorf("MoveMessages filter = %+v, want TypeB over the last 1h, no max count", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("choosing a target didn't move anything")
+	}
+	<-host.drawn // the move's result
+	select {
+	case <-host.drawn: // the reload
+	case <-time.After(2 * time.Second):
+		t.Fatal("the view didn't reload after the move")
+	}
+	ops := host.operationsSnapshot()
+	if last := ops[len(ops)-1]; last.title != `Loading messages from "orders"` {
+		t.Errorf("last operation = %q, want the reload", last.title)
+	}
+}
