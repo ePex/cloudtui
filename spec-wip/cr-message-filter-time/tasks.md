@@ -42,7 +42,7 @@ Every task leaves `task build:tui` and `task test:tui` green, with
    queue list starts empty. Tests: dispatch, wording, prefill.
 9. [x] **Extract `moveAllFlow`.** Move queue-list move-all into
    `view/moveall.go` with no behavior change. Tests moved along.
-10. [ ] **Move-all uses the query.** Same as task 8 for move-all
+10. [x] **Move-all uses the query.** Same as task 8 for move-all
     (dispatch, wording, warnings). Tests: dispatch, wording.
 11. [ ] **`M` in the messages view.** Binding + shortcut hint, prefill
     from the active query, reload on done. Tests: key opens the prompt

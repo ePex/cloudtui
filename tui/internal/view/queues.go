@@ -168,7 +168,7 @@ func NewQueuesView(a ui.Host, b queue.Backend, confirm *dialog.ConfirmDialog, mo
 			if cell == nil || cell.Text == "" || row == 0 {
 				return nil
 			}
-			qv.moveAll.start(cell.Text, qv.restoreShortcuts, qv.Load, qv.showError)
+			qv.moveAll.start(cell.Text, ui.MessageQuery{}, qv.restoreShortcuts, qv.Load, qv.showError)
 			return nil
 		case 'c':
 			row, _ := qv.table.GetSelection()

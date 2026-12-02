@@ -4,6 +4,9 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
+
+	"github.com/gdamore/tcell/v2"
 
 	"github.com/ePex/cloudtui/tui/internal/queue"
 	"github.com/ePex/cloudtui/tui/internal/ui"
@@ -24,7 +27,7 @@ func TestDoMoveAllUnfilteredCallsMoveAllMessages(t *testing.T) {
 			return 0, nil
 		},
 	}
-	count, err := doMoveAll(context.Background(), b, "orders", "orders-archive", "")
+	count, err := doMoveAll(context.Background(), b, "orders", "orders-archive", byType(""))
 
 	if err != nil {
 		t.Fatalf("doMoveAll() error = %v", err)
@@ -57,7 +60,7 @@ func TestDoMoveAllFilteredCallsMoveMessages(t *testing.T) {
 			return 2, nil
 		},
 	}
-	count, err := doMoveAll(context.Background(), b, "orders", "orders-archive", "OrderCreated")
+	count, err := doMoveAll(context.Background(), b, "orders", "orders-archive", byType("OrderCreated"))
 
 	if err != nil {
 		t.Fatalf("doMoveAll() error = %v", err)
@@ -77,10 +80,10 @@ func TestDoMoveAllFilteredCallsMoveMessages(t *testing.T) {
 }
 
 func TestMoveAllTitle(t *testing.T) {
-	if got, want := moveAllTitle("orders", "archive", ""), `Moving all messages from "orders" to "archive"`; got != want {
+	if got, want := moveAllTitle("orders", "archive", byType("")), `Moving all messages from "orders" to "archive"`; got != want {
 		t.Errorf("moveAllTitle() = %q, want %q", got, want)
 	}
-	if got, want := moveAllTitle("orders", "archive", "TypeB"), `Moving TypeB messages from "orders" to "archive"`; got != want {
+	if got, want := moveAllTitle("orders", "archive", byType("TypeB")), `Moving TypeB messages from "orders" to "archive"`; got != want {
 		t.Errorf("moveAllTitle(TypeB) = %q, want %q", got, want)
 	}
 }
@@ -108,7 +111,7 @@ func TestMoveAllFlowRun(t *testing.T) {
 			}
 			host, qv := newTestQueuesViewWithDrawSignal(t, backend, 2)
 
-			qv.moveAll.run("orders", "archive", "", qv.Load, qv.showError)
+			qv.moveAll.run("orders", "archive", byType(""), qv.Load, qv.showError)
 			<-host.drawn // the reload
 
 			ops := host.operationsSnapshot()
@@ -129,5 +132,100 @@ func TestMoveAllFlowRun(t *testing.T) {
 				t.Errorf("status = %q, want %q", host.status, tt.wantStatus)
 			}
 		})
+	}
+}
+
+// TestMoveAllTimeRangeCallsMoveMessages: a time range alone is a filter
+// too — it takes MoveMessages with the dates, never the native move-all.
+func TestMoveAllTimeRangeCallsMoveMessages(t *testing.T) {
+	from := time.Date(2026, 12, 1, 14, 30, 0, 0, time.UTC)
+	for _, f := range []queue.MessageFilter{
+		{FromDate: from},
+		{JMSType: "TypeB", FromDate: from, ToDate: from.Add(time.Hour)},
+	} {
+		var got *queue.MessageFilter
+		b := &fakeQueueBackend{
+			moveAllMessagesFn: func(context.Context, string, string) (int, error) {
+				t.Errorf("filter %+v: MoveAllMessages called, want MoveMessages", f)
+				return 0, nil
+			},
+			moveMessagesFn: func(_ context.Context, _, _ string, filter queue.MessageFilter) (int, error) {
+				got = &filter
+				return 1, nil
+			},
+		}
+		if _, err := doMoveAll(context.Background(), b, "orders", "archive", f); err != nil {
+			t.Fatalf("doMoveAll() error = %v", err)
+		}
+		if got == nil || *got != f {
+			t.Errorf("MoveMessages filter = %v, want %+v", got, f)
+		}
+	}
+}
+
+// TestMoveAllWordingNamesTheWindow: progress title and status line name
+// the type and the window, in local time; unfiltered wording is unchanged.
+func TestMoveAllWordingNamesTheWindow(t *testing.T) {
+	useTestZone(t)
+	f := queue.MessageFilter{
+		JMSType:  "TypeB",
+		FromDate: time.Date(2026, 12, 1, 14, 30, 0, 0, testZone),
+		ToDate:   time.Date(2026, 12, 1, 15, 30, 0, 0, testZone),
+	}
+	if got, want := moveAllTitle("orders", "archive", f), `Moving TypeB messages (2026-12-01 14:30 → 2026-12-01 15:30) from "orders" to "archive"`; got != want {
+		t.Errorf("moveAllTitle() = %q, want %q", got, want)
+	}
+	if got, want := movedStatus("orders", "archive", f, 2), `Moved 2 TypeB message(s) (2026-12-01 14:30 → 2026-12-01 15:30) from "orders" to "archive"`; got != want {
+		t.Errorf("movedStatus() = %q, want %q", got, want)
+	}
+	if got, want := movedStatus("orders", "archive", queue.MessageFilter{}, 2), `Moved 2 message(s) from "orders" to "archive"`; got != want {
+		t.Errorf("movedStatus(unfiltered) = %q, want %q", got, want)
+	}
+}
+
+// TestMoveAllFlowResolvesTheRangeOnceAtContinue drives prompt → picker →
+// move: the relative range becomes one window when the prompt is
+// continued, and that window is what MoveMessages gets and the title names.
+func TestMoveAllFlowResolvesTheRangeOnceAtContinue(t *testing.T) {
+	moved := make(chan queue.MessageFilter, 1)
+	backend := &fakeQueueBackend{
+		summaries: []queue.Summary{{Name: "orders"}, {Name: "archive"}},
+		moveMessagesFn: func(_ context.Context, _, target string, f queue.MessageFilter) (int, error) {
+			if target != "archive" {
+				t.Errorf("moved to %q, want archive", target)
+			}
+			moved <- f
+			return 2, nil
+		},
+	}
+	host, qv := newTestQueuesViewWithDrawSignal(t, backend, 8)
+	host.scanJMSTypesFn = func(context.Context, string, int) (ui.JMSTypeScan, error) { select {} }
+	initial := ui.MessageQuery{JMSType: "TypeB", Range: ui.TimeRange{Mode: ui.TimeRangeRelative, PresetIdx: 1}} // 1h
+
+	before := time.Now()
+	qv.moveAll.start("orders", initial, func() {}, func() {}, func(err error) { t.Errorf("onError(%v)", err) })
+	focusTree(qv.moveAll.prompt.Primitive())
+	send(qv.moveAll.prompt.Primitive(), key(tcell.KeyEnter))
+	continued := time.Now()
+	<-host.drawn // the picker's queue list
+	time.Sleep(5 * time.Millisecond)
+	focusTree(qv.moveAll.picker.Primitive())
+	send(qv.moveAll.picker.Primitive(), key(tcell.KeyEnter))
+
+	var got queue.MessageFilter
+	select {
+	case got = <-moved:
+	case <-time.After(2 * time.Second):
+		t.Fatal("choosing a target didn't move anything")
+	}
+	<-host.drawn // the result
+	if got.JMSType != "TypeB" || got.ToDate.Sub(got.FromDate) != time.Hour {
+		t.Errorf("MoveMessages filter = %+v, want TypeB over 1h", got)
+	}
+	if got.ToDate.Before(before) || got.ToDate.After(continued) {
+		t.Errorf("window ends %v, want when the prompt was continued (%v … %v)", got.ToDate, before, continued)
+	}
+	if ops := host.operationsSnapshot(); len(ops) == 0 || ops[len(ops)-1].title != moveAllTitle("orders", "archive", got) {
+		t.Errorf("operations = %v, want the last titled %q", ops, moveAllTitle("orders", "archive", got))
 	}
 }
