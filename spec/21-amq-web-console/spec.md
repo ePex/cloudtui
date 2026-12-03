@@ -120,8 +120,13 @@ one.
   messages, or everything the JMS Type filter matches (all pages, up to
   10,000), as an NDJSON file, and reports the result in an info line
   under the toolbar — see spec/23.
-- **Message detail**: four fields (Queue, Message ID, JMS Type,
-  Timestamp — `MessageSummary.sourceQueue`, spec/11, falls back to the
+  The table's columns: a selection checkbox, Message ID, JMS Type,
+  Correlation ID (`MessageSummary.correlationId`, spec/11; blank without
+  one), Timestamp, and a body preview cut to 80 characters
+  (`messageRowCells`).
+- **Message detail**: five fields (Queue, Message ID, JMS Type,
+  Correlation ID, Timestamp — `messageDetailFields`;
+  `MessageSummary.sourceQueue`, spec/11, falls back to the
   currently-open queue if ever unset), then a **Headers** section listing
   every entry from `mq-proxy`'s `headers` map (sorted `Key: value`,
   mirroring the TUI's own Headers section, spec/08 — `mq-proxy` always

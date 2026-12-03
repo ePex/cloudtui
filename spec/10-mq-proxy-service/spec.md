@@ -80,7 +80,10 @@ same dependency `list-queues`' counts already have (spec/11).
   real Spring Boot run of the app, fetches `/v3/api-docs.yaml`, writes it
   to the file, then stops. Regenerated on demand via `task openapi:proxy`
   (`./gradlew generateOpenApiDocs` under the hood) — a deliberate step run
-  after an API-visible change, not part of every build or CI.
+  after an API-visible change, not part of every build or CI. springdoc
+  doesn't emit the `400`/`500` responses in a stable order, so a run can
+  also swap them on unrelated endpoints; commit only the hunks the change
+  caused (seen in bugfix-proxy-correlation-id).
 - Gradle's own daemon JVM is pinned to 21 via `updateDaemonJvm`
   (`gradle/gradle-daemon-jvm.properties`, committed) plus the Foojay
   toolchain resolver plugin in `settings.gradle.kts` — required because the
