@@ -405,6 +405,8 @@ components:
           type: string
         jmsType:
           type: string
+        correlationId:
+          type: string
         body:
           type: string
         timestamp:

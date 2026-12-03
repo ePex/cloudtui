@@ -1,12 +1,21 @@
 # Tasks: mq-proxy returns a browsed message's correlation ID
 
-1. [ ] mq-proxy: add `correlationId` to `MessageSummary`, set it in
+1. [x] mq-proxy: add `correlationId` to `MessageSummary`, set it in
    `BrokerService.toSummary` from `jmsCorrelationID` (`null` when unset).
    Tests: `BrokerServiceTest` (mapped, and `null` when unset; the
    `stubTextMessage` mock gains a `correlationId` parameter) and
    `QueueControllerTest` (`$.data[0].correlationId` in the JSON).
    Regenerate `mq-proxy/openapi.yaml` with `task openapi:proxy`.
    Mutation-check the mapping.
+
+   Done 2026-12-03. `correlationId` sits after `jmsType`, so the two
+   positional `MessageSummary(...)` calls in `QueueControllerTest` gained
+   an argument. Mutation (`correlationId = null` in `toSummary`) fails
+   the new `BrokerServiceTest`. `task openapi:proxy` added the field and
+   also swapped the order of the 400/500 responses on five endpoints
+   (springdoc's ordering isn't stable between runs); only the
+   `correlationId` hunk is kept, checked to be line-for-line what was
+   generated apart from that order.
 2. [ ] TUI proxy client: `proxyMessage.CorrelationID *string`;
    `toQueueMessage` sets `Message.CorrelationID` and, when present,
    `RawFields["jMSCorrelationID"]`. Tests in `proxy_test.go`: a value
