@@ -25,13 +25,20 @@
    Done 2026-12-03 (`TestBrowseMessagesCorrelationID`, table-driven).
    Mutations — `CorrelationID` left empty, the `RawFields` key never set,
    the key always set — each fail a case.
-3. [ ] Web console: extract `messageRowCells(m)` and
+3. [x] Web console: extract `messageRowCells(m)` and
    `messageDetailFields(message, fallbackQueue)` in `messages.js` and
    render from them; add the Correlation ID column (`index.html`, between
    JMS Type and Timestamp) and detail field (after JMS Type); correct
    `export.js`'s comment. Tests in a new `messages.test.js` (position,
    blank when absent) and `export.test.js` (a browsed message's
    `correlationId` reaches the record). Mutation-check.
+
+   Done 2026-12-03. The table's "Loading…" placeholder row now spans 6
+   columns (was 5). Mutations — the row without the correlation ID, a
+   `null` one not blanked, the detail field dropped, the export line
+   dropped — each fail a test. The HTML rendering itself (escaping, the
+   header cell) has no DOM test; it is covered by task 4's live check.
+   `task build:mq-proxy-web` bundles it (needed `npm ci` locally).
 4. [ ] Live check (verify-live skill, temp HOME, disposable queue,
    mq-proxy built from this branch): one message with a correlation ID,
    one without; `list-messages` via `curl` shows `correlationId` /
