@@ -33,9 +33,30 @@
    rerun against the per-field version (joined fields, preview instead of
    body, no correlation ID, no lowercasing, stale index, rebuild per
    keystroke): each fails a test.
-3. [ ] Live check on both backends (verify-live skill, temp HOME,
+3. [x] Live check on both backends (verify-live skill, temp HOME,
    disposable queue): a message whose distinctive text sits past
    character 2000 of the body is found by `/`; a message is found by its
    correlation ID; a search can't match across type and body; `(binary)`
    no longer matches binary rows; typing stays responsive on a full
    page. Record what was checked here.
+
+   Checked 2026-12-03 against the local broker, temp HOME, disposable
+   queue `cr-qsfb-a` (154 messages: four probes plus 150 bodies of
+   100 KB; removed afterwards), on Jolokia and on mq-proxy:
+
+   - `needle-past-2000` (text after 2500 characters of body) finds that
+     message on both backends.
+   - `ord-000077` finds the one 100 KB body containing it, on both.
+   - `typepartbody` (type `typepart`, body `bodypart …`) finds nothing;
+     `typepart` finds it — no match across fields, on both.
+   - `binary` finds nothing; `emptybody` (an empty text body, preview
+     `(binary)` on Jolokia) still finds its row by type, on both.
+   - `corr-live-77` finds the message with correlation ID `CORR-LIVE-77`
+     on **Jolokia**. On **mq-proxy** it finds nothing: mq-proxy's browse
+     response has no correlation ID at all (`MessageSummary` in
+     `BrokerService.kt`), so the Corr.ID column and the detail view were
+     already empty there. Not caused by this change; fixed separately as
+     `bugfix-proxy-correlation-id` (approved 2026-12-03).
+   - Typing, timed by polling the search input line from one script:
+     first keystroke after a load ~57 ms (Jolokia) / ~71 ms (mq-proxy),
+     each later one ~21–26 ms, including ~10 ms of polling.

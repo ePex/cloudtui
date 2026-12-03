@@ -31,6 +31,14 @@ network cost and without holding more messages.
 - Typing stays responsive with a full page of large bodies: the
   lowercased body is not rebuilt for every message on every keystroke.
 
+## Known limitation
+
+On the mq-proxy backend a search by correlation ID finds nothing yet:
+mq-proxy's browse response doesn't carry the correlation ID (its Corr.ID
+column is empty too). That gap is fixed separately
+(`bugfix-proxy-correlation-id`); once it is, the search finds it with no
+change here.
+
 ## Memory
 
 No new messages are kept: the loaded set is still replaced on every
