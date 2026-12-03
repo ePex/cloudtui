@@ -1,6 +1,6 @@
 # Tasks: quick search over the full message body
 
-1. [ ] Search the full body and correlation ID: add `searchKey` (JMS
+1. [x] Search the full body and correlation ID: add `searchKey` (JMS
    Type, correlation ID, `Body()`, NUL-separated; no `(binary)`
    placeholder) and the lazily built, per-load `searchKeys` index; split
    `repaint` into setting the loaded messages (dropping the index) and
