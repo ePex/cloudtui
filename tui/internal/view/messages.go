@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -33,8 +34,9 @@ import (
 // Two independent, composable filter mechanisms narrow what's shown: the
 // server-side filter ('f', a queue.MessageFilter applied by the backend —
 // see load) determines what's fetched; quick search ('/', a live,
-// client-side substring match over the already-fetched allMsgs — see
-// applyQuickSearch/repaint) determines what's displayed from that. Mark/
+// client-side substring match of the JMS type, correlation ID and full body
+// of the already-fetched allMsgs — see applyQuickSearch/refilter)
+// determines what's displayed from that. Mark/
 // target logic only ever sees msgs, the currently-displayed (search-
 // filtered) set.
 type MessagesView struct {
@@ -50,6 +52,7 @@ type MessagesView struct {
 	moveAll       moveAllFlow
 	queueName     string
 	allMsgs       []queue.Message // full set from the last load, pre-quick-search
+	searchKeys    [][]string      // lowercased searchFields per allMsgs entry; nil until the first search on this load
 	quickSearch   string          // active quick-search text (client-side)
 	query         ui.MessageQuery // active server-side filter; resolved on every Load
 	browseNote    string          // last load's "showing n of m"-style title note (browseNote)
@@ -436,6 +439,15 @@ func (mv *MessagesView) applyLoad(queueName string, filter queue.MessageFilter, 
 	}
 }
 
+// searchFields returns the fields quick search matches, each on its own
+// so a search can't match across two of them: the JMS type, the
+// correlation ID and the full body text (not the trimmed preview, and
+// nothing for a message without a text body).
+func searchFields(m queue.Message) []string {
+	body, _ := m.Body()
+	return []string{m.JMSType, m.CorrelationID, body}
+}
+
 // narrowsMessages reports whether f selects a subset of the queue (by JMS
 // type, message ID or date) rather than just capping how many are shown —
 // only an unfiltered browse is comparable with the queue's pending count.
@@ -469,7 +481,7 @@ func browseNote(filtered bool, n int, hasMore bool, pending int64) string {
 func (mv *MessagesView) applyQuickSearch(s string) {
 	mv.quickSearch = s
 	mv.updateTitle()
-	mv.repaint(mv.allMsgs)
+	mv.refilter()
 }
 
 // updateTitle sets the table's border title, reflecting the queue name plus
@@ -511,16 +523,36 @@ func describeMessageQuery(q ui.MessageQuery) string {
 	return strings.Join(parts, " ")
 }
 
+// repaint replaces the loaded set with msgs and shows it through the
+// active quick search. The search index belongs to the previous set, so
+// it is dropped here and rebuilt on the next search.
 func (mv *MessagesView) repaint(msgs []queue.Message) {
 	mv.allMsgs = msgs
+	mv.searchKeys = nil
+	mv.refilter()
+}
 
-	// Apply quick search.
-	filtered := msgs
+// refilter redraws allMsgs through the active quick search. The search
+// index (searchKeys) is built on the first search of a load, so a load
+// that is never searched costs nothing extra and each keystroke after
+// that is a plain substring check per message.
+func (mv *MessagesView) refilter() {
+	filtered := mv.allMsgs
 	if mv.quickSearch != "" {
+		if mv.searchKeys == nil {
+			mv.searchKeys = make([][]string, len(mv.allMsgs))
+			for i, m := range mv.allMsgs {
+				fields := searchFields(m)
+				for j, f := range fields {
+					fields[j] = strings.ToLower(f)
+				}
+				mv.searchKeys[i] = fields
+			}
+		}
 		lower := strings.ToLower(mv.quickSearch)
-		filtered = make([]queue.Message, 0, len(msgs))
-		for _, m := range msgs {
-			if strings.Contains(strings.ToLower(m.JMSType), lower) || strings.Contains(strings.ToLower(m.Preview), lower) {
+		filtered = make([]queue.Message, 0, len(mv.allMsgs))
+		for i, m := range mv.allMsgs {
+			if slices.ContainsFunc(mv.searchKeys[i], func(f string) bool { return strings.Contains(f, lower) }) {
 				filtered = append(filtered, m)
 			}
 		}

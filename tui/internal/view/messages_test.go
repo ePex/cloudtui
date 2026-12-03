@@ -18,7 +18,7 @@ import (
 	"github.com/ePex/cloudtui/tui/internal/ui"
 )
 
-func newTestMessagesView(t *testing.T) (*fakeViewHost, *dialog.ConfirmDialog, *dialog.MovePicker, *MessagesView) {
+func newTestMessagesView(t testing.TB) (*fakeViewHost, *dialog.ConfirmDialog, *dialog.MovePicker, *MessagesView) {
 	t.Helper()
 	host := newFakeViewHost()
 	messageFilter := dialog.NewMessageFilter(host, dialog.NewTimeRangeModal(host))
@@ -311,16 +311,154 @@ func TestMessagesViewQuickSearchFilters(t *testing.T) {
 	}
 }
 
-func TestMessagesViewQuickSearchMatchesPreview(t *testing.T) {
+// withBody returns a message carrying body as its full text body, the way
+// both backends deliver it (RawFields["text"]), with the preview trimmed
+// like theirs.
+func withBody(id string, ts int64, body string) queue.Message {
+	preview := body
+	if len(preview) > 2000 {
+		preview = preview[:2000]
+	}
+	return queue.Message{ID: id, Timestamp: time.Unix(ts, 0), Preview: preview, RawFields: map[string]any{"text": body}}
+}
+
+func shownIDs(mv *MessagesView) []string {
+	ids := make([]string, len(mv.msgs))
+	for i, m := range mv.msgs {
+		ids[i] = m.ID
+	}
+	return ids
+}
+
+func TestMessagesViewQuickSearchMatchesFullBody(t *testing.T) {
+	_, _, _, mv := newTestMessagesView(t)
+	mv.applyQuickSearch("order-4711")
+	mv.repaint([]queue.Message{
+		withBody("msg-1", 1, strings.Repeat("x", 2500)+"order-4711"),
+		withBody("msg-2", 2, strings.Repeat("x", 2500)+"order-4712"),
+	})
+
+	if got := shownIDs(mv); len(got) != 1 || got[0] != "msg-1" {
+		t.Errorf("shown = %v, want just msg-1 (match past the preview)", got)
+	}
+}
+
+func TestMessagesViewQuickSearchIgnoresCaseInBody(t *testing.T) {
 	_, _, _, mv := newTestMessagesView(t)
 	mv.applyQuickSearch("hello")
 	mv.repaint([]queue.Message{
-		{ID: "msg-1", Preview: "hello world", Timestamp: time.Unix(1, 0)},
-		{ID: "msg-2", Preview: "goodbye", Timestamp: time.Unix(2, 0)},
+		withBody("msg-1", 1, `{"greeting":"HeLLo world"}`),
+		withBody("msg-2", 2, "goodbye"),
 	})
 
-	if len(mv.msgs) != 1 || mv.msgs[0].ID != "msg-1" {
-		t.Errorf("mv.msgs = %v, want just msg-1 (matches preview)", mv.msgs)
+	if got := shownIDs(mv); len(got) != 1 || got[0] != "msg-1" {
+		t.Errorf("shown = %v, want just msg-1", got)
+	}
+}
+
+func TestMessagesViewQuickSearchMatchesCorrelationID(t *testing.T) {
+	_, _, _, mv := newTestMessagesView(t)
+	mv.applyQuickSearch("corr-42")
+	mv.repaint([]queue.Message{
+		{ID: "msg-1", CorrelationID: "CORR-42", Timestamp: time.Unix(1, 0)},
+		{ID: "msg-2", CorrelationID: "corr-43", Timestamp: time.Unix(2, 0)},
+	})
+
+	if got := shownIDs(mv); len(got) != 1 || got[0] != "msg-1" {
+		t.Errorf("shown = %v, want just msg-1", got)
+	}
+}
+
+func TestMessagesViewQuickSearchDoesNotMatchAcrossFields(t *testing.T) {
+	_, _, _, mv := newTestMessagesView(t)
+	m := withBody("msg-1", 1, "body")
+	m.JMSType, m.CorrelationID = "type", "corr"
+	for _, search := range []string{"typecorr", "corrbody", "typebody"} {
+		mv.applyQuickSearch(search)
+		mv.repaint([]queue.Message{m})
+		if got := shownIDs(mv); len(got) != 0 {
+			t.Errorf("search %q: shown = %v, want none", search, got)
+		}
+	}
+}
+
+func TestMessagesViewQuickSearchSkipsBinaryPlaceholder(t *testing.T) {
+	_, _, _, mv := newTestMessagesView(t)
+	mv.applyQuickSearch("binary")
+	mv.repaint([]queue.Message{
+		{ID: "msg-1", JMSType: "bytes", Preview: "(binary)", Timestamp: time.Unix(1, 0)},
+		{ID: "msg-2", JMSType: "binary-upload", Preview: "(binary)", Timestamp: time.Unix(2, 0)},
+	})
+
+	if got := shownIDs(mv); len(got) != 1 || got[0] != "msg-2" {
+		t.Errorf("shown = %v, want just msg-2 (matched by its JMS type)", got)
+	}
+}
+
+func TestMessagesViewQuickSearchUsesTheNewLoadsBodies(t *testing.T) {
+	_, _, _, mv := newTestMessagesView(t)
+	mv.applyQuickSearch("alpha")
+	mv.repaint([]queue.Message{withBody("msg-1", 1, "alpha"), withBody("msg-2", 2, "gamma")})
+	// A new load of the same size, same IDs, different bodies: the index
+	// built for the first load must not be reused.
+	mv.repaint([]queue.Message{withBody("msg-1", 1, "beta"), withBody("msg-2", 2, "alpha")})
+
+	if got := shownIDs(mv); len(got) != 1 || got[0] != "msg-2" {
+		t.Errorf("shown = %v, want just msg-2", got)
+	}
+}
+
+func TestMessagesViewQuickSearchKeystrokesReuseTheIndex(t *testing.T) {
+	_, _, _, mv := newTestMessagesView(t)
+	mv.repaint([]queue.Message{withBody("msg-1", 1, "alpha"), withBody("msg-2", 2, "alps")})
+	if mv.searchKeys != nil {
+		t.Fatal("index built before any search")
+	}
+	mv.applyQuickSearch("al")
+	keys := mv.searchKeys
+	mv.applyQuickSearch("alp")
+	mv.applyQuickSearch("alph")
+
+	if len(mv.searchKeys) == 0 || &mv.searchKeys[0] != &keys[0] {
+		t.Error("index rebuilt on a keystroke; want it reused within one load")
+	}
+	if got := shownIDs(mv); len(got) != 1 || got[0] != "msg-1" {
+		t.Errorf("shown = %v, want just msg-1", got)
+	}
+}
+
+// BenchmarkMessagesViewQuickSearch measures quick search over a full
+// page of large bodies: "index" is the first search after a load (it
+// builds the lowercased index), "keystroke" a later search on a built
+// index. The search text never matches, so every body is scanned to the
+// end. The result decided the per-body cap question in
+// cr-quick-search-full-body.
+func BenchmarkMessagesViewQuickSearch(b *testing.B) {
+	const count = 500
+	for _, size := range []int{100 << 10, 1 << 20} {
+		msgs := make([]queue.Message, count)
+		for i := range msgs {
+			chunk := fmt.Sprintf(`{"orderId":"ORD-%06d","Customer":"Example Customer","items":[1,2,3]},`, i)
+			msgs[i] = withBody(fmt.Sprintf("msg-%d", i), int64(i), strings.Repeat(chunk, size/len(chunk)+1)[:size])
+		}
+		b.Run(fmt.Sprintf("index/%dKB", size>>10), func(b *testing.B) {
+			_, _, _, mv := newTestMessagesView(b)
+			b.ReportAllocs()
+			for b.Loop() {
+				mv.repaint(msgs)
+				mv.applyQuickSearch("zz-no-match")
+			}
+		})
+		b.Run(fmt.Sprintf("keystroke/%dKB", size>>10), func(b *testing.B) {
+			_, _, _, mv := newTestMessagesView(b)
+			mv.repaint(msgs)
+			mv.applyQuickSearch("zz-no-match")
+			b.ReportAllocs()
+			for b.Loop() {
+				mv.applyQuickSearch("zz-no-matc")
+				mv.applyQuickSearch("zz-no-match")
+			}
+		})
 	}
 }
 
