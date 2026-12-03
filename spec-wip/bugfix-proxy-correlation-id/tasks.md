@@ -16,11 +16,15 @@
    (springdoc's ordering isn't stable between runs); only the
    `correlationId` hunk is kept, checked to be line-for-line what was
    generated apart from that order.
-2. [ ] TUI proxy client: `proxyMessage.CorrelationID *string`;
+2. [x] TUI proxy client: `proxyMessage.CorrelationID *string`;
    `toQueueMessage` sets `Message.CorrelationID` and, when present,
    `RawFields["jMSCorrelationID"]`. Tests in `proxy_test.go`: a value
    maps to both; `null` and a missing field map to `""` and no key.
    Mutation-check.
+
+   Done 2026-12-03 (`TestBrowseMessagesCorrelationID`, table-driven).
+   Mutations — `CorrelationID` left empty, the `RawFields` key never set,
+   the key always set — each fail a case.
 3. [ ] Web console: extract `messageRowCells(m)` and
    `messageDetailFields(message, fallbackQueue)` in `messages.js` and
    render from them; add the Correlation ID column (`index.html`, between

@@ -76,12 +76,13 @@ type proxyQueue struct {
 // (see message_detail.go's decodePropertyValue), so there's no reason to
 // force a decode failure by assuming every value is a string.
 type proxyMessage struct {
-	SourceQueue string         `json:"sourceQueue"`
-	MessageID   string         `json:"messageId"`
-	JMSType     string         `json:"jmsType"`
-	Body        *string        `json:"body"`
-	Timestamp   string         `json:"timestamp"`
-	Headers     map[string]any `json:"headers"`
+	SourceQueue   string         `json:"sourceQueue"`
+	MessageID     string         `json:"messageId"`
+	JMSType       string         `json:"jmsType"`
+	CorrelationID *string        `json:"correlationId"` // nil for null (no JMSCorrelationID) and for an older mq-proxy without the field
+	Body          *string        `json:"body"`
+	Timestamp     string         `json:"timestamp"`
+	Headers       map[string]any `json:"headers"`
 }
 
 // queueMessageFilter mirrors mq-proxy's QueueMessageFilter DTO. Every
@@ -459,15 +460,25 @@ func toQueueMessage(m proxyMessage) queue.Message {
 		jmsType = "other"
 	}
 
+	rawFields := map[string]any{
+		"text":       bodyText,
+		"properties": m.Headers,
+	}
+	var correlationID string
+	if m.CorrelationID != nil {
+		correlationID = *m.CorrelationID
+		// The key the detail view (queue.HeaderFields) and the export
+		// read; absent when unset, as for a Jolokia message without one.
+		rawFields["jMSCorrelationID"] = correlationID
+	}
+
 	return queue.Message{
-		ID:        m.MessageID,
-		JMSType:   jmsType,
-		Timestamp: ts,
-		Preview:   preview,
-		RawFields: map[string]any{
-			"text":       bodyText,
-			"properties": m.Headers,
-		},
+		ID:              m.MessageID,
+		JMSType:         jmsType,
+		CorrelationID:   correlationID,
+		Timestamp:       ts,
+		Preview:         preview,
+		RawFields:       rawFields,
 		JMSTypeInferred: inferred,
 	}
 }
