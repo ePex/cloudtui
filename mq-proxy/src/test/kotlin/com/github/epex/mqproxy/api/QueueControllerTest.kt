@@ -79,7 +79,7 @@ class QueueControllerTest {
     @WithMockUser
     fun `listMessages returns 200 with message list`() {
         every { brokerService.browseMessages("orders", QueueMessageFilter(maxCount = 50)) } returns BrokerService.BrowseResult(
-            data = listOf(MessageSummary("orders", "ID:m1", "text", "hello", "2024-01-01T00:00:00Z", emptyMap())),
+            data = listOf(MessageSummary("orders", "ID:m1", "text", "corr-1", "hello", "2024-01-01T00:00:00Z", emptyMap())),
             hasMore = false,
         )
 
@@ -88,6 +88,7 @@ class QueueControllerTest {
                 status { isOk() }
                 jsonPath("$.data[0].messageId") { value("ID:m1") }
                 jsonPath("$.data[0].jmsType") { value("text") }
+                jsonPath("$.data[0].correlationId") { value("corr-1") }
                 jsonPath("$.data[0].body") { value("hello") }
                 jsonPath("$.hasMore") { value(false) }
             }
@@ -97,7 +98,7 @@ class QueueControllerTest {
     @WithMockUser
     fun `listMessages returns hasMore true when a page boundary was hit`() {
         every { brokerService.browseMessages("orders", QueueMessageFilter(maxCount = 1)) } returns BrokerService.BrowseResult(
-            data = listOf(MessageSummary("orders", "ID:m1", "text", "hello", "2024-01-01T00:00:00Z", emptyMap())),
+            data = listOf(MessageSummary("orders", "ID:m1", "text", null, "hello", "2024-01-01T00:00:00Z", emptyMap())),
             hasMore = true,
         )
 

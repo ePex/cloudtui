@@ -63,12 +63,14 @@ class BrokerServiceTest {
         timestamp: Long = 0L,
         body: String = "body",
         jmsType: String = "text",
+        correlationId: String? = null,
     ): TextMessage {
         val msg = mockk<TextMessage>()
         every { msg.jmsMessageID } returns id
         every { msg.jmsTimestamp } returns timestamp
         every { msg.text } returns body
         every { msg.jmsType } returns jmsType
+        every { msg.jmsCorrelationID } returns correlationId
         every { msg.propertyNames } returns Collections.emptyEnumeration<Any>()
         return msg
     }
@@ -221,9 +223,22 @@ class BrokerServiceTest {
         assertThat(result.data[0].sourceQueue).isEqualTo("orders")
         assertThat(result.data[0].messageId).isEqualTo("ID:test-1")
         assertThat(result.data[0].jmsType).isEqualTo("order-created")
+        assertThat(result.data[0].correlationId).isNull()
         assertThat(result.data[0].body).isEqualTo("hello")
         assertThat(result.data[0].timestamp).startsWith("2023-")
         assertThat(result.hasMore).isFalse()
+    }
+
+    @Test
+    fun `browseMessages maps JMSCorrelationID to correlationId`() {
+        val conn = mockConnection()
+        val session = stubSession(conn)
+        val msg = stubTextMessage(session, id = "ID:test-1", correlationId = "corr-1")
+        stubBrowser(session, "orders", null, listOf(msg))
+
+        val result = service.browseMessages("orders", QueueMessageFilter())
+
+        assertThat(result.data.single().correlationId).isEqualTo("corr-1")
     }
 
     @Test

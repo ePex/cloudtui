@@ -60,7 +60,10 @@ Kotlin side, `@ModelAttribute`), which is why the shape is:
   beginning rather than erroring.
 
 Each returned message includes the real JMS `jmsType` header (not
-inferred). The response also carries two booleans, shared on
+inferred) and `correlationId`, the message's `JMSCorrelationID` or
+`null` without one (added by bugfix-proxy-correlation-id; a client
+reading an older mq-proxy treats the absent field the same as `null`).
+`MessageSummary` carries no other JMS header. The response also carries two booleans, shared on
 `mq-proxy`'s `ListResponse<T>` (also used by `list-queues` and
 delete/move, where they're simply unused and default `false`) rather
 than forking a message-specific response type:
@@ -147,6 +150,11 @@ both map to HTTP 400 via `GlobalExceptionHandler`.
   header (spec/08), so both backends filter on the same kind of
   value. An inferred type sets `queue.Message.JMSTypeInferred` (spec/08,
   spec/22).
+- Maps `correlationId` (a `*string`: `null` and absent both mean none)
+  to `queue.Message.CorrelationID` and, when set, to
+  `RawFields["jMSCorrelationID"]` — the Jolokia key the detail view's
+  header table and the export read — so the Corr.ID column, detail view,
+  quick search and export (spec/08, spec/23) show it on both backends.
 - Sends `returnBody=true` always when browsing (the message browser needs
   the body for its preview column — spec/08).
 - `BrowseMessages` returns `hasMore || truncated` as its bool
@@ -285,18 +293,16 @@ tooling. Manual/on-demand only — not wired into CI (needs a live broker).
   `mq-proxy` stringifies all JMS headers/properties; the reference API
   preserves real types. The `tui` client already tolerates this — not
   something to "fix."
-- **`list-messages`'s response has no `correlationId` field at all** —
-  unlike `send-message`'s response, which does. `queue.Message.CorrelationID`
-  is therefore never populated for a message browsed via the proxy
-  backend (`toQueueMessage`, `proxy.go`), and the TUI's message detail
-  view (spec/08), whose header-field lookup table is shaped around
-  Jolokia's own raw-response key names anyway, shows nothing useful for
-  `JMSCorrelationID`/`JMSDeliveryMode`/etc. on any proxy-backend message
-  regardless. `PropertiesText` still surfaces `JMSXGroupID` and custom
-  headers correctly (both travel as `headers` on the wire), so a sent
-  Correlation ID is not lost server-side — it's just not visible again
-  through this UI once sent, a pre-existing gap found live while
-  verifying spec-wip/fe-send-message-metadata, not fixed as part of it.
+- **`list-messages` returns no JMS headers besides `jmsType` and
+  `correlationId`.** The TUI's message detail view (spec/08), whose
+  header-field lookup table is shaped around Jolokia's raw-response key
+  names, therefore shows `<nil>` for `JMSDeliveryMode`, `JMSExpiration`,
+  `JMSPriority`, `JMSRedelivered`, `JMSReplyTo` and the like on any
+  proxy-backend message. `PropertiesText` still surfaces `JMSXGroupID`
+  and custom headers (both travel as `headers` on the wire). Found live
+  while verifying spec-wip/fe-send-message-metadata; the correlation ID
+  part of the gap was closed by bugfix-proxy-correlation-id, and each
+  further header would be another additive `MessageSummary` field.
 
 ## Out of scope (deliberate)
 

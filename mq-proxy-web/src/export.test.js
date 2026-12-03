@@ -14,18 +14,19 @@ test('toExportRecord maps a list-messages entry to the TUI export fields, in ord
     sourceQueue: 'orders',
     messageId: 'ID:1',
     jmsType: 'OrderCreated',
+    correlationId: 'corr-1',
     timestamp: '2026-10-10T15:30:00.123+02:00',
     headers: { tenant: 'ab' },
     body: '{"id":1}',
   }, 'orders');
   assert.equal(
     JSON.stringify(record),
-    '{"queue":"orders","messageId":"ID:1","jmsType":"OrderCreated","timestamp":"2026-10-10T13:30:00.123Z","headers":{"tenant":"ab"},"body":"{\\"id\\":1}"}',
+    '{"queue":"orders","messageId":"ID:1","jmsType":"OrderCreated","correlationId":"corr-1","timestamp":"2026-10-10T13:30:00.123Z","headers":{"tenant":"ab"},"body":"{\\"id\\":1}"}',
   );
 });
 
 test('toExportRecord omits what is unknown and nulls a missing body', () => {
-  const record = toExportRecord({ messageId: 'ID:2', jmsType: '', timestamp: 'not a date' }, 'orders');
+  const record = toExportRecord({ messageId: 'ID:2', jmsType: '', correlationId: null, timestamp: 'not a date' }, 'orders');
   assert.deepEqual(record, { queue: 'orders', messageId: 'ID:2', headers: {}, body: null });
 });
 

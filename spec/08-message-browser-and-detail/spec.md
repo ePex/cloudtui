@@ -153,9 +153,8 @@ reloads and are reflected in the table title):
   of these fields. A message without a text body matches on type and
   correlation ID only — the `(binary)` placeholder is not searchable.
   No network round trip; narrows what's already on screen. Same mechanic
-  as the queue list's `/` filter (spec/07). On mq-proxy a correlation ID
-  search finds nothing, because mq-proxy's browse response doesn't carry
-  the correlation ID (`bugfix-proxy-correlation-id` fixes that).
+  as the queue list's `/` filter (spec/07). Both backends supply the
+  correlation ID (mq-proxy since bugfix-proxy-correlation-id, spec/11).
 - **Filter form** (`f`) — a `tview.Form` overlay (JMS Type / Time range /
   Max Count, Apply/Clear/Cancel) that builds a `ui.MessageQuery` and
   re-fetches via `BrowseMessages` — the actual server-side-pushed-down

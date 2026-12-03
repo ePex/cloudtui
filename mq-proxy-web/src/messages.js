@@ -49,7 +49,7 @@ export function loadMessages() {
   state.messagesHasMore = false;
   $('loadMoreMessagesBtn').hidden = true;
   var tbody = $('messagesTable').querySelector('tbody');
-  tbody.innerHTML = '<tr><td colspan="5">Loading…</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="6">Loading…</td></tr>';
   var op = startOperation({ title: 'Loading messages from "' + queueName + '"', abortable: true });
   return apiCall(state.conn, 'list-messages', {
     query: buildListMessagesParams(queueName, { jmsType: jmsType, maxCount: maxCount }),
@@ -119,6 +119,26 @@ function updateLoadMoreButton() {
   $('loadMoreMessagesBtn').hidden = !state.messagesHasMore;
 }
 
+// The text cells of a message-table row after its checkbox, in column
+// order: Message ID, JMS Type, Correlation ID, Timestamp, Body preview.
+// Blank for whatever the message doesn't carry. Unescaped.
+export function messageRowCells(m) {
+  return [m.messageId, m.jmsType, m.correlationId || '', m.timestamp, truncate(m.body, 80)];
+}
+
+// The message detail panel's [label, value] fields above its Headers
+// section, in the same order as the table (and the TUI, spec/08).
+// fallbackQueue stands in for an unset sourceQueue. Unescaped.
+export function messageDetailFields(message, fallbackQueue) {
+  return [
+    ['Queue', message.sourceQueue || fallbackQueue],
+    ['Message ID', message.messageId],
+    ['JMS Type', message.jmsType],
+    ['Correlation ID', message.correlationId || ''],
+    ['Timestamp', message.timestamp],
+  ];
+}
+
 function renderMessages(messages) {
   var tbody = $('messagesTable').querySelector('tbody');
   tbody.innerHTML = '';
@@ -127,10 +147,7 @@ function renderMessages(messages) {
     tr.className = 'message-row';
     tr.innerHTML =
       '<td><input type="checkbox"></td>' +
-      '<td>' + escapeHtml(m.messageId) + '</td>' +
-      '<td>' + escapeHtml(m.jmsType) + '</td>' +
-      '<td>' + escapeHtml(m.timestamp) + '</td>' +
-      '<td>' + escapeHtml(truncate(m.body, 80)) + '</td>';
+      messageRowCells(m).map(function (cell) { return '<td>' + escapeHtml(cell) + '</td>'; }).join('');
     var checkbox = tr.querySelector('input[type="checkbox"]');
     checkbox.checked = state.selectedMessageIds.has(m.messageId);
     checkbox.addEventListener('click', function (ev) {
@@ -179,11 +196,9 @@ function openMessageDetail(message) {
   state.currentMessage = message;
   clearError($('messageDetailError'));
   var fields = $('messageDetailFields');
-  fields.innerHTML =
-    '<dt>Queue</dt><dd>' + escapeHtml(message.sourceQueue || state.currentQueue) + '</dd>' +
-    '<dt>Message ID</dt><dd>' + escapeHtml(message.messageId) + '</dd>' +
-    '<dt>JMS Type</dt><dd>' + escapeHtml(message.jmsType) + '</dd>' +
-    '<dt>Timestamp</dt><dd>' + escapeHtml(message.timestamp) + '</dd>';
+  fields.innerHTML = messageDetailFields(message, state.currentQueue).map(function (field) {
+    return '<dt>' + escapeHtml(field[0]) + '</dt><dd>' + escapeHtml(field[1]) + '</dd>';
+  }).join('');
   var headerEntries = sortedHeaderEntries(message.headers);
   if (headerEntries.length > 0) {
     fields.innerHTML += '<dt class="section-label">Headers</dt>' + headerEntries.map(function (entry) {

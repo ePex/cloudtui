@@ -9,8 +9,8 @@ import { buildListMessagesParams } from './api.js';
 export var EXPORT_CAP = 10000;
 
 // One message from list-messages → one export record. Same fields, order
-// and omissions as the TUI: jmsType/correlationId omitted when empty (the
-// API's list-messages has no correlationId at all — spec/11), timestamp
+// and omissions as the TUI: jmsType/correlationId omitted when empty or
+// null (list-messages sends correlationId null without one), timestamp
 // as UTC RFC 3339 with milliseconds, omitted when unparseable; headers
 // always an object; body null without one.
 export function toExportRecord(message, queueName) {

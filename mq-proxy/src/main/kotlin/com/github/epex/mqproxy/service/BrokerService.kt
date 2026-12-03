@@ -302,6 +302,7 @@ class BrokerService(private val connectionFactory: ActiveMQConnectionFactory) {
         sourceQueue = sourceQueue,
         messageId = jmsMessageID ?: "",
         jmsType = jmsType ?: "",
+        correlationId = jmsCorrelationID,
         body = if (returnBody) (this as? TextMessage)?.text else null,
         timestamp = epochMillisToIso(jmsTimestamp),
         headers = stringProperties(),

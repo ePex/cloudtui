@@ -302,6 +302,44 @@ func TestBrowseMessagesIncomplete(t *testing.T) {
 	}
 }
 
+func TestBrowseMessagesCorrelationID(t *testing.T) {
+	tests := []struct {
+		name   string
+		fields map[string]any // merged into the message's JSON
+		want   string
+		wantIn bool // whether RawFields carries jMSCorrelationID
+	}{
+		{"value", map[string]any{"correlationId": "corr-1"}, "corr-1", true},
+		{"null", map[string]any{"correlationId": nil}, "", false},
+		{"missing (older mq-proxy)", map[string]any{}, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			msg := map[string]any{"sourceQueue": "orders", "messageId": "ID:m1", "jmsType": "text", "timestamp": "2024-01-01T00:00:00Z", "body": "hi", "headers": map[string]string{}}
+			for k, v := range tt.fields {
+				msg[k] = v
+			}
+			c, stop := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				writeJSON(w, http.StatusOK, map[string]any{"data": []map[string]any{msg}, "errors": []any{}})
+			}))
+			defer stop()
+
+			msgs, _, err := c.BrowseMessages(context.Background(), "orders", queue.MessageFilter{})
+			if err != nil {
+				t.Fatalf("BrowseMessages() error = %v", err)
+			}
+			m := msgs[0]
+			if m.CorrelationID != tt.want {
+				t.Errorf("CorrelationID = %q, want %q", m.CorrelationID, tt.want)
+			}
+			raw, in := m.RawFields["jMSCorrelationID"]
+			if in != tt.wantIn || (in && raw != tt.want) {
+				t.Errorf("RawFields[jMSCorrelationID] = %v (present %v), want %q (present %v)", raw, in, tt.want, tt.wantIn)
+			}
+		})
+	}
+}
+
 func TestBrowseMessagesEmptyJMSTypeNilBody(t *testing.T) {
 	c, stop := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
