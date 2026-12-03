@@ -147,9 +147,15 @@ Two complementary, composable filter mechanisms (both persist across
 reloads and are reflected in the table title):
 
 - **Quick search** (`/`) — a live, client-side substring filter over the
-  *currently loaded* rows (matches JMS type and/or preview text). No
-  network round trip; narrows what's already on screen. Same mechanic as
-  the queue list's `/` filter (spec/07).
+  *currently loaded* rows, ignoring case. A row matches when the text
+  occurs in its JMS type, its correlation ID or anywhere in its **full
+  body** (not just the 2000-character preview); a match never spans two
+  of these fields. A message without a text body matches on type and
+  correlation ID only — the `(binary)` placeholder is not searchable.
+  No network round trip; narrows what's already on screen. Same mechanic
+  as the queue list's `/` filter (spec/07). On mq-proxy a correlation ID
+  search finds nothing, because mq-proxy's browse response doesn't carry
+  the correlation ID (`bugfix-proxy-correlation-id` fixes that).
 - **Filter form** (`f`) — a `tview.Form` overlay (JMS Type / Time range /
   Max Count, Apply/Clear/Cancel) that builds a `ui.MessageQuery` and
   re-fetches via `BrowseMessages` — the actual server-side-pushed-down
@@ -303,6 +309,17 @@ Backend-specific filter behavior:
   keybindings above, bulk delete/move. Originally lived at
   `internal/app/messages.go`; moved into `internal/view` as part of the
   later package split (see spec/03-architecture-and-package-layout).
+- **Quick search index.** `searchFields(m)` gives the searched fields
+  (type, correlation ID, `Message.Body()`). On the first search after a
+  load, `refilter` lowercases them once per message into `searchKeys`;
+  later keystrokes only run `strings.Contains` per field. `repaint`
+  (every load, cancel or clear) drops the index, so it never outlives
+  the messages it describes, and a load that is never searched costs
+  nothing extra. There is no per-body cap: measured with
+  `BenchmarkMessagesViewQuickSearch` (500 messages; Apple M2 Pro), a
+  keystroke takes ~1 ms with 100 KB bodies and ~10 ms with 1 MB bodies;
+  the one-off build takes ~90 ms / ~0.9 s and holds about one lowercased
+  copy of the bodies (cr-quick-search-full-body).
 - `tui/internal/view/message_detail.go` — `MessageDetailView`, registered
   as page `"message-detail"` (not in `a.views`). Same package-split move
   as above.
