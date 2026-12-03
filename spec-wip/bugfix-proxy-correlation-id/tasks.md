@@ -39,10 +39,32 @@
    dropped — each fail a test. The HTML rendering itself (escaping, the
    header cell) has no DOM test; it is covered by task 4's live check.
    `task build:mq-proxy-web` bundles it (needed `npm ci` locally).
-4. [ ] Live check (verify-live skill, temp HOME, disposable queue,
+4. [x] Live check (verify-live skill, temp HOME, disposable queue,
    mq-proxy built from this branch): one message with a correlation ID,
    one without; `list-messages` via `curl` shows `correlationId` /
    `null`; the TUI on the proxy connection shows it in the Corr.ID
    column and detail view, finds it with `/`, and exports it; the web
    console shows the column and detail field and exports it. Record what
    was checked here.
+
+   Checked 2026-12-03: local broker, temp HOME, disposable queue
+   `cr-pcid-a` (removed afterwards), mq-proxy built from this branch.
+   Two messages sent via Jolokia: `with-corr` (JMSCorrelationID
+   `CORR-PCID-42`) and `without-corr` (none).
+
+   - `curl list-messages`: `"correlationId": "CORR-PCID-42"` and
+     `"correlationId": null`.
+   - TUI on the proxy connection: the Corr.ID column shows
+     `CORR-PCID-42` (blank for the other); `/` finds it (`pcid-42`,
+     `corr-pcid`, case ignored); the detail view shows
+     `JMSCorrelationID: CORR-PCID-42` (the other JMS headers stay
+     `<nil>`, out of scope); `e` exports `"correlationId":"CORR-PCID-42"`
+     for one record and no field for the other, not repeated in
+     `headers`.
+   - Web console (`task build:mq-proxy-web`, served on localhost with
+     mq-proxy started with `CORS_ALLOWED_ORIGINS` for that origin): the
+     table header reads Message ID, JMS Type, Correlation ID, Timestamp,
+     Body preview, with `CORR-PCID-42` and a blank cell; the detail panel
+     lists Correlation ID after JMS Type; the export (captured in the
+     page instead of downloaded) has `correlationId` on one record and
+     none on the other.
