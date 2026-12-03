@@ -11,11 +11,28 @@
    longer matching while the type still does, a new load searched against
    its new bodies; adjust existing quick-search tests that relied on the
    preview. Mutation-check each new test.
-2. [ ] Measure and decide the cap: add
+2. [x] Measure and decide the cap: add
    `BenchmarkMessagesViewQuickSearch` (500 messages × 100 KB bodies:
    index build, and one keystroke's refilter on a built index). Record
    the numbers here and apply the plan's decision rule: no cap, or a
    fixed per-body cap with a test for it.
+
+   Measured 2026-12-03 (Apple M2 Pro, go1.26.4, 500 messages, a search
+   text that never matches so every body is scanned; also run at 1 MB):
+
+   | Bodies | Index build, joined key (task 1) | Index build, per field | Keystroke |
+   |---|---|---|---|
+   | 100 KB | 93 ms, 107 MB | 87 ms, 54 MB | ~1 ms |
+   | 1 MB | 878 ms, 1.06 GB | 867 ms, 525 MB | ~9.5 ms |
+
+   Decision (approved): **no cap** — keystrokes stay far below the 50 ms
+   rule even at 1 MB bodies; the build runs once per load. The index now
+   lowercases each field on its own (`searchFields`) instead of one
+   NUL-joined key, which halves the build's allocation and keeps a match
+   inside one field by construction; plan.md updated. Mutation checks
+   rerun against the per-field version (joined fields, preview instead of
+   body, no correlation ID, no lowercasing, stale index, rebuild per
+   keystroke): each fails a test.
 3. [ ] Live check on both backends (verify-live skill, temp HOME,
    disposable queue): a message whose distinctive text sits past
    character 2000 of the body is found by `/`; a message is found by its

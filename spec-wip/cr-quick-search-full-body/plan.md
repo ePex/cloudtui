@@ -11,7 +11,7 @@ deliver the full body (`queue.Message.Body()`, reading
 `MessagesView` gets one new field next to `allMsgs`:
 
 ```go
-searchKeys []string // lowercased search text per allMsgs entry; nil until the first search on this load
+searchKeys [][]string // lowercased searchFields per allMsgs entry; nil until the first search on this load
 ```
 
 - `repaint(msgs)` keeps its signature (tests inject messages through it)
@@ -22,9 +22,9 @@ searchKeys []string // lowercased search text per allMsgs entry; nil until the f
   so typing reuses the index rather than discarding it. Behavior is
   otherwise identical to today (marks still reset on a search change).
 - `refilter()` builds `searchKeys` on first use, only when the search
-  text is non-empty: one `strings.ToLower` per message over
-  `searchKey(m)`. Each keystroke afterwards is a `strings.Contains` per
-  message against the lowercased search text — no allocation per
+  text is non-empty: one `strings.ToLower` per field of
+  `searchFields(m)`. Each keystroke afterwards is a `strings.Contains` per
+  field against the lowercased search text — no allocation per
   message.
 
 Lazy means a load that is never searched costs nothing extra. The index
@@ -34,15 +34,17 @@ so it can't outlive the messages it describes.
 ### What a message is searched by
 
 ```go
-// searchKey joins the fields quick search matches, separated by NUL so a
-// search can't match across two of them.
-func searchKey(m queue.Message) string
+// searchFields returns the fields quick search matches, each on its own
+// so a search can't match across two of them.
+func searchFields(m queue.Message) []string
 ```
 
 JMS Type, `CorrelationID`, and `m.Body()` when present. The `(binary)`
 preview placeholder is no longer used: a message without a text body has
-an empty body part. The search text cannot contain NUL (it comes from a
-terminal input field), so the separator never matches.
+an empty body field. Matching each field on its own (rather than one
+joined string) keeps a match inside a field by construction, and avoids
+a second copy of every body when the index is built (task 2 measured
+both: the joined string allocated twice as much).
 
 ### Memory and the cap decision
 
@@ -62,7 +64,7 @@ fixed cap (e.g. 64 KB), stated in spec/08. The result is recorded in
 
 ## Files touched
 
-- `tui/internal/view/messages.go` — `searchKeys`, `refilter`, `searchKey`,
+- `tui/internal/view/messages.go` — `searchKeys`, `refilter`, `searchFields`,
   `applyQuickSearch`, the package comment's quick-search sentence.
 - `tui/internal/view/messages_test.go` — tests and the benchmark.
 - `tui/internal/queue/backend.go` — the `Preview` comment.
@@ -83,7 +85,7 @@ fixed cap (e.g. 64 KB), stated in spec/08. The result is recorded in
 - Existing quick-search tests keep passing (`Preview`-only test messages
   get matching bodies where they relied on the preview).
 - Mutation checks: matching the preview again, dropping the
-  invalidation, dropping the separator — each must fail a test.
+  invalidation, matching one joined string — each must fail a test.
 
 ## Trade-offs
 

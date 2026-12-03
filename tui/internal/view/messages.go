@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -51,7 +52,7 @@ type MessagesView struct {
 	moveAll       moveAllFlow
 	queueName     string
 	allMsgs       []queue.Message // full set from the last load, pre-quick-search
-	searchKeys    []string        // lowercased searchKey per allMsgs entry; nil until the first search on this load
+	searchKeys    [][]string      // lowercased searchFields per allMsgs entry; nil until the first search on this load
 	quickSearch   string          // active quick-search text (client-side)
 	query         ui.MessageQuery // active server-side filter; resolved on every Load
 	browseNote    string          // last load's "showing n of m"-style title note (browseNote)
@@ -438,13 +439,13 @@ func (mv *MessagesView) applyLoad(queueName string, filter queue.MessageFilter, 
 	}
 }
 
-// searchKey joins the fields quick search matches: the JMS type, the
+// searchFields returns the fields quick search matches, each on its own
+// so a search can't match across two of them: the JMS type, the
 // correlation ID and the full body text (not the trimmed preview, and
-// nothing for a message without a text body). NUL separates them so a
-// search can't match across two fields; typed search text never holds one.
-func searchKey(m queue.Message) string {
+// nothing for a message without a text body).
+func searchFields(m queue.Message) []string {
 	body, _ := m.Body()
-	return m.JMSType + "\x00" + m.CorrelationID + "\x00" + body
+	return []string{m.JMSType, m.CorrelationID, body}
 }
 
 // narrowsMessages reports whether f selects a subset of the queue (by JMS
@@ -539,15 +540,19 @@ func (mv *MessagesView) refilter() {
 	filtered := mv.allMsgs
 	if mv.quickSearch != "" {
 		if mv.searchKeys == nil {
-			mv.searchKeys = make([]string, len(mv.allMsgs))
+			mv.searchKeys = make([][]string, len(mv.allMsgs))
 			for i, m := range mv.allMsgs {
-				mv.searchKeys[i] = strings.ToLower(searchKey(m))
+				fields := searchFields(m)
+				for j, f := range fields {
+					fields[j] = strings.ToLower(f)
+				}
+				mv.searchKeys[i] = fields
 			}
 		}
 		lower := strings.ToLower(mv.quickSearch)
 		filtered = make([]queue.Message, 0, len(mv.allMsgs))
 		for i, m := range mv.allMsgs {
-			if strings.Contains(mv.searchKeys[i], lower) {
+			if slices.ContainsFunc(mv.searchKeys[i], func(f string) bool { return strings.Contains(f, lower) }) {
 				filtered = append(filtered, m)
 			}
 		}

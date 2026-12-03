@@ -18,7 +18,7 @@ import (
 	"github.com/ePex/cloudtui/tui/internal/ui"
 )
 
-func newTestMessagesView(t *testing.T) (*fakeViewHost, *dialog.ConfirmDialog, *dialog.MovePicker, *MessagesView) {
+func newTestMessagesView(t testing.TB) (*fakeViewHost, *dialog.ConfirmDialog, *dialog.MovePicker, *MessagesView) {
 	t.Helper()
 	host := newFakeViewHost()
 	messageFilter := dialog.NewMessageFilter(host, dialog.NewTimeRangeModal(host))
@@ -424,6 +424,41 @@ func TestMessagesViewQuickSearchKeystrokesReuseTheIndex(t *testing.T) {
 	}
 	if got := shownIDs(mv); len(got) != 1 || got[0] != "msg-1" {
 		t.Errorf("shown = %v, want just msg-1", got)
+	}
+}
+
+// BenchmarkMessagesViewQuickSearch measures quick search over a full
+// page of large bodies: "index" is the first search after a load (it
+// builds the lowercased index), "keystroke" a later search on a built
+// index. The search text never matches, so every body is scanned to the
+// end. The result decided the per-body cap question in
+// cr-quick-search-full-body.
+func BenchmarkMessagesViewQuickSearch(b *testing.B) {
+	const count = 500
+	for _, size := range []int{100 << 10, 1 << 20} {
+		msgs := make([]queue.Message, count)
+		for i := range msgs {
+			chunk := fmt.Sprintf(`{"orderId":"ORD-%06d","Customer":"Example Customer","items":[1,2,3]},`, i)
+			msgs[i] = withBody(fmt.Sprintf("msg-%d", i), int64(i), strings.Repeat(chunk, size/len(chunk)+1)[:size])
+		}
+		b.Run(fmt.Sprintf("index/%dKB", size>>10), func(b *testing.B) {
+			_, _, _, mv := newTestMessagesView(b)
+			b.ReportAllocs()
+			for b.Loop() {
+				mv.repaint(msgs)
+				mv.applyQuickSearch("zz-no-match")
+			}
+		})
+		b.Run(fmt.Sprintf("keystroke/%dKB", size>>10), func(b *testing.B) {
+			_, _, _, mv := newTestMessagesView(b)
+			mv.repaint(msgs)
+			mv.applyQuickSearch("zz-no-match")
+			b.ReportAllocs()
+			for b.Loop() {
+				mv.applyQuickSearch("zz-no-matc")
+				mv.applyQuickSearch("zz-no-match")
+			}
+		})
 	}
 }
 
